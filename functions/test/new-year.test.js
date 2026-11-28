@@ -41,6 +41,72 @@ test('los pendientes se registran sin descontar cupo y confirmar el pago actuali
   assert.equal(paid.booking.paymentVerifiedBy, actor.uid);
 });
 
+test('el pago parcial requiere monto positivo y reserva cupo sin perder la moneda ni los platos', () => {
+  const event = createNewYearEvent('hrc');
+  for (const paymentAmount of [null, 0, -1, NaN, Infinity, '50', 1e12 + 1]) {
+    assert.throws(() => save(event, null, { status: 'partial', paymentAmount }));
+  }
+  const result = save(event, null, { status: 'partial', paymentAmount: 75.5, paymentCurrency: 'ARS', mainCourses: ['bondiola', 'peceto'] });
+  assert.equal(result.booking.status, 'partial');
+  assert.equal(result.booking.paymentStatus, 'partial');
+  assert.equal(result.booking.paymentAmount, 75.5);
+  assert.equal(result.booking.paymentCurrency, 'ARS');
+  assert.deepEqual(result.booking.mainCourses, ['bondiola', 'peceto']);
+  assert.equal(result.event.paidPeople, 2);
+  assert.equal(result.event.pendingPeople, 0);
+  assert.equal(result.booking.paymentVerifiedAt, undefined);
+});
+
+test('un pago parcial permite asignar mesas y completar el pago conserva la ubicación sin duplicar cupo', () => {
+  const pending = save(createNewYearEvent('hrc'), null);
+  const partial = save(pending.event, pending.booking, { status: 'partial', paymentAmount: 50 });
+  assert.equal(partial.event.pendingPeople, 0);
+  const assigned = changeNewYearBooking(partial.event, partial.booking, 'assign', { tableId: 25, count: 2 }, actor, now);
+  assert.deepEqual(assigned.booking.placements, [{ tableId: 25, count: 2 }]);
+  assert.throws(() => changeNewYearBooking(assigned.event, assigned.booking, 'checkIn', { arrived: true }, actor, now), /pago verificado/);
+  const updated = save(assigned.event, assigned.booking, { status: 'partial', paymentAmount: 100 });
+  assert.equal(updated.booking.paymentAmount, 100);
+  assert.deepEqual(updated.booking.placements, assigned.booking.placements);
+  const paid = save(updated.event, updated.booking, { status: 'paid', paymentAmount: 250 });
+  assert.deepEqual(paid.booking.placements, assigned.booking.placements);
+  assert.equal(paid.event.paidPeople, 2);
+  assert.equal(paid.event.tableOccupancy[25], 2);
+  assert.equal(paid.booking.paymentStatus, 'paid');
+  assert.equal(paid.booking.paymentVerifiedBy, actor.uid);
+  const arrived = changeNewYearBooking(paid.event, paid.booking, 'checkIn', { arrived: true }, actor, now);
+  assert.equal(arrived.booking.arrived, true);
+});
+
+test('el pago parcial se puede crear en una mesa compartida y respeta el límite de cuatro lugares', () => {
+  const first = save(createNewYearEvent('hrc'), null, { status: 'paid' }, { tableId: 25 });
+  assert.throws(() => save(first.event, null, { status: 'partial', adults: 3, paymentAmount: 50 }, { tableId: 25 }), /quedan 2/);
+  const partial = save(first.event, null, { status: 'partial', paymentAmount: 50 }, { tableId: 25 });
+  assert.equal(partial.event.tableOccupancy[25], 4);
+  assert.equal(partial.event.paidPeople, 4);
+});
+
+test('cancelar pago parcial libera lugares y cupo, preservando el monto abonado', () => {
+  const partial = save(createNewYearEvent('hrc'), null, { status: 'partial', paymentAmount: 100 }, { tableId: 51 });
+  const cancelled = changeNewYearBooking(partial.event, partial.booking, 'setStatus', { status: 'cancelled' }, actor, now);
+  assert.equal(cancelled.event.tableOccupancy[51], 0);
+  assert.equal(cancelled.event.paidPeople, 0);
+  assert.equal(cancelled.booking.paymentStatus, 'partial');
+  assert.equal(cancelled.booking.paymentAmount, 100);
+  assert.deepEqual(cancelled.booking.placements, []);
+});
+
+test('los pagos parciales respetan el cupo global y setStatus exige un monto previo', () => {
+  const event = { ...createNewYearEvent('hrc'), capacity: 3 };
+  const partial = save(event, null, { status: 'partial', paymentAmount: 10 });
+  assert.throws(() => save(partial.event, null, { status: 'partial', paymentAmount: 20 }), /supera el tope/);
+  assert.throws(() => save(partial.event, null, { status: 'paid' }), /supera el tope/);
+  const pending = save(createNewYearEvent('hrc'), null);
+  assert.throws(() => changeNewYearBooking(pending.event, pending.booking, 'setStatus', { status: 'partial' }, actor, now), /monto abonado/);
+  const withAmount = save(pending.event, pending.booking, { paymentAmount: 50 });
+  const changed = changeNewYearBooking(withAmount.event, withAmount.booking, 'setStatus', { status: 'partial' }, actor, now);
+  assert.equal(changed.booking.paymentStatus, 'partial');
+});
+
 test('el cupo se verifica sobre el estado actual del evento', () => {
   const event = { ...createNewYearEvent('hrc'), capacity: 3 };
   const first = save(event, null, { status: 'paid' });

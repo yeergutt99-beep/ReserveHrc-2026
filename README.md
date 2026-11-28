@@ -38,10 +38,19 @@ Cada persona tiene un `mainCourses` por posición en su reserva: `bondiola`,
 `peceto`, `ojo-de-bife`, `lasana-berenjenas` o `canelones-verdura`. El valor vacío
 significa plato por confirmar; los clientes anteriores aparecen así hasta que el
 equipo cargue su elección. No se solicitan bebidas ni comprobantes. El gráfico de
-cocina cuenta pagados por defecto, permite ver pendientes o todas las reservas
-activas y excluye cancelados. La búsqueda de clientes no altera esos totales.
-Solo los clientes pagados pueden recibir lugares. Los grupos se pueden distribuir
-en varias mesas; cada mesa física conserva el límite de cuatro personas.
+cocina cuenta reservas confirmadas (pago completo o parcial) por defecto, permite
+ver pendientes o todas las reservas activas y excluye cancelados. La búsqueda de
+clientes no altera esos totales. Los clientes con pago completo o parcial pueden
+recibir lugares. Los grupos se pueden distribuir en varias mesas; cada mesa
+física conserva el límite de cuatro personas.
+
+El estado `partial` (Pago parcial) requiere un monto abonado positivo y conserva
+la moneda elegida. `paymentAmount` registra el total abonado hasta el momento;
+al recibir otro pago el equipo actualiza ese importe. Los pagos parciales reservan
+cupo y permiten asignar mesa; el contador Confirmados (`paidPeople`) incluye los
+lugares con pago completo o parcial. Los pendientes sin pago quedan en seguimiento.
+El gráfico de cocina permite consultarlos por separado y la exportación incluye
+el estado y el monto. Cancelar conserva el registro del pago parcial.
 
 ## Modelo de reserva
 

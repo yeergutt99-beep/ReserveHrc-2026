@@ -106,6 +106,34 @@ test('confirmaciones concurrentes vuelven a verificar el cupo dentro de la trans
   assert.equal([...records.keys()].filter((path) => path.startsWith(`${eventPath}/bookings/`)).length, 1);
 });
 
+test('pago parcial, asignación y pago completo se guardan sin duplicar asientos ni cupo', async (t) => {
+  const { call, records } = setup(t);
+  const payload = createPayload('partial', { status: 'partial', paymentAmount: 50 });
+  await call(payload);
+  await call({ action: 'assign', bookingId: 'partial', requestId: 'partial-seat', expectedVersion: 1, tableId: 25, count: 2 });
+  await call({ ...payload, expectedVersion: 2, requestId: 'partial-paid', fields: { ...payload.fields, status: 'paid', paymentAmount: 250 } });
+  const booking = records.get(`${eventPath}/bookings/partial`);
+  assert.equal(booking.paymentStatus, 'paid');
+  assert.equal(booking.paymentAmount, 250);
+  assert.deepEqual(booking.placements, [{tableId:25,count:2}]);
+  assert.equal(records.get(eventPath).paidPeople, 2);
+  assert.equal(records.get(eventPath).tableOccupancy[25], 2);
+});
+
+test('un pago parcial inválido y la sobreventa concurrente se rechazan sin escrituras parciales', async (t) => {
+  const { call, records } = setup(t);
+  await assert.rejects(call(createPayload('invalid-partial', { status:'partial', paymentAmount:0 })), {code:'invalid-argument'});
+  assert.equal(records.has(eventPath), false);
+  records.set(eventPath, { ...createNewYearEvent('hrc'), capacity:3 });
+  const results = await Promise.allSettled([
+    call(createPayload('partial-one', { status:'partial', paymentAmount:50 })),
+    call(createPayload('partial-two', { status:'partial', paymentAmount:75 }))
+  ]);
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal(results.find(r=>r.status==='rejected').reason.code,'resource-exhausted');
+  assert.equal(records.get(eventPath).paidPeople,2);
+});
+
 test('la configuración rechaza revisiones anteriores y el equipo no modifica el cupo administrativo', async (t) => {
   const { call } = setup(t);
   await call(createPayload('one'));

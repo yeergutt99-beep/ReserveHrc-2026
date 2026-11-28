@@ -60,13 +60,17 @@ function bookingPeople(booking, status) {
   return booking?.status === status ? booking.peopleCount : 0;
 }
 
+function reservedPeople(booking) {
+  return ['paid', 'partial'].includes(booking?.status) ? booking.peopleCount : 0;
+}
+
 function sanitizeBooking(fields, previous) {
   requireCondition(fields && typeof fields === 'object', 'Faltan los datos del cliente.');
   const adults = integer(fields.adults, 'Adultos');
   const children = integer(fields.children, 'Menores');
   const peopleCount = adults + children;
   requireCondition(peopleCount >= 1 && peopleCount <= MAX_CAPACITY, `La reserva debe tener entre 1 y ${MAX_CAPACITY} personas.`);
-  requireCondition(['pending', 'paid', 'cancelled'].includes(fields.status), 'El estado del cliente no es válido.');
+  requireCondition(['pending', 'partial', 'paid', 'cancelled'].includes(fields.status), 'El estado del cliente no es válido.');
   const courses = fields.mainCourses === undefined ? (previous?.mainCourses || []).slice(0, peopleCount) : fields.mainCourses;
   requireCondition(Array.isArray(courses) && courses.length <= peopleCount, 'Indicá como máximo un plato principal por persona.');
   const mainCourses = Array.from({ length: peopleCount }, (_, index) => {
@@ -93,7 +97,7 @@ function sanitizeBooking(fields, previous) {
 }
 
 function assignPlaces(event, booking, tableId, count) {
-  requireCondition(booking.status === 'paid', 'Verificá el pago antes de asignar lugares.', 'failed-precondition');
+  requireCondition(['paid', 'partial'].includes(booking.status), 'Verificá el pago parcial o completo antes de asignar lugares.', 'failed-precondition');
   integer(count, 'Lugares a asignar');
   const assigned = booking.placements.reduce((sum, placement) => sum + placement.count, 0);
   requireCondition(count > 0 && count <= booking.peopleCount - assigned, 'La cantidad supera los lugares del cliente pendientes de ubicación.');
@@ -127,7 +131,7 @@ function updateCounters(event, previous, booking) {
     requireCondition(count <= 4, 'La asignación supera los cuatro lugares de una mesa.', 'resource-exhausted');
     tableOccupancy[placement.tableId] = count;
   }
-  const paidPeople = event.paidPeople - bookingPeople(previous, 'paid') + bookingPeople(booking, 'paid');
+  const paidPeople = event.paidPeople - reservedPeople(previous) + reservedPeople(booking);
   const pendingPeople = event.pendingPeople - bookingPeople(previous, 'pending') + bookingPeople(booking, 'pending');
   requireCondition(paidPeople >= 0 && pendingPeople >= 0, 'Los contadores del evento necesitan revisión.', 'failed-precondition');
   requireCondition(paidPeople <= event.capacity, 'La confirmación supera el tope de cubiertos del evento.', 'resource-exhausted');
@@ -143,7 +147,7 @@ function changeNewYearBooking(event, previous, action, payload, actor, now) {
   if (action === 'saveBooking') {
     booking = { ...booking, ...sanitizeBooking(payload.fields, previous) };
   } else if (action === 'setStatus') {
-    requireCondition(['pending', 'paid', 'cancelled'].includes(payload.status), 'El estado no es válido.');
+    requireCondition(['pending', 'partial', 'paid', 'cancelled'].includes(payload.status), 'El estado no es válido.');
     booking.status = payload.status;
   } else if (action === 'assign') {
     booking.placements = assignPlaces(event, booking, payload.tableId, payload.count);
@@ -158,6 +162,7 @@ function changeNewYearBooking(event, previous, action, payload, actor, now) {
     throw new NewYearError('invalid-argument', 'La operación del cliente no es válida.');
   }
 
+  requireCondition(booking.status !== 'partial' || (Number.isFinite(booking.paymentAmount) && booking.paymentAmount > 0 && booking.paymentAmount <= 1e12), 'Para registrar Pago parcial, ingresá un monto abonado mayor que cero.');
   if (booking.status === 'paid') {
     booking.paymentStatus = 'paid';
     if (previous?.status !== 'paid') {
@@ -165,6 +170,9 @@ function changeNewYearBooking(event, previous, action, payload, actor, now) {
       booking.paymentVerifiedBy = actor.uid;
       booking.paymentVerifiedByName = actor.name;
     }
+  } else if (booking.status === 'partial') {
+    booking.paymentStatus = 'partial';
+    booking.arrived = false;
   } else {
     booking.placements = [];
     booking.arrived = false;
@@ -173,7 +181,7 @@ function changeNewYearBooking(event, previous, action, payload, actor, now) {
   booking.arrived = booking.arrived === true;
   requireCondition(booking.placements.reduce((sum, placement) => sum + placement.count, 0) <= booking.peopleCount, 'Liberá los lugares sobrantes antes de reducir la cantidad de personas.', 'failed-precondition');
 
-  if (action === 'saveBooking' && !previous && payload.tableId !== undefined && booking.status === 'paid') {
+  if (action === 'saveBooking' && !previous && payload.tableId !== undefined && ['paid', 'partial'].includes(booking.status)) {
     booking.placements = assignPlaces(event, booking, payload.tableId, booking.peopleCount);
   }
   booking.version = (previous?.version || 0) + 1;
