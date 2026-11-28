@@ -13,7 +13,7 @@
       rel="stylesheet"
     >
     <link rel="stylesheet" href="styles.css">
-    <link rel="stylesheet" href="new-year.css?v=20261128-partial">
+    <link rel="stylesheet" href="new-year.css?v=20261128-balance">
   </head>
   <body>
     <div class="background-glow background-glow--red"></div>
@@ -606,6 +606,18 @@
           <label class="field field--wide"><span>Estado</span><select id="nyStatus"><option value="pending">Pendiente de pago</option><option value="partial">Pago parcial</option><option value="paid">Pagado y confirmado</option><option value="cancelled">Cancelado</option></select><small>Marcá Pagado cuando el equipo haya verificado el pago completo.</small></label>
           <label class="field"><span id="nyPaymentAmountLabel">Monto abonado</span><input id="nyPaymentAmount" type="number" min="0" max="1000000000000" step="0.01" aria-describedby="nyPaymentAmountHint"><small id="nyPaymentAmountHint">Total abonado hasta ahora.</small></label>
           <label class="field"><span>Moneda</span><select id="nyPaymentCurrency"><option>USD</option><option>ARS</option><option>EUR</option><option>BRL</option></select></label>
+          <label id="nyPaymentUsdField" class="field field--wide hidden"><span>Equivalente abonado en USD</span><input id="nyPaymentUsd" type="number" min="0" max="1000000000000" step="0.01" aria-describedby="nyPaymentUsdHint"><small id="nyPaymentUsdHint">Ingresá el equivalente en USD acordado para el total abonado. Se necesita para calcular el saldo.</small></label>
+          <section class="new-year-balance field--wide" aria-labelledby="nyBalanceTitle">
+            <h3 id="nyBalanceTitle">Total y saldo de la reserva</h3>
+            <p id="nyPriceBreakdown" class="panel-copy"></p>
+            <div class="new-year-balance-values" aria-live="polite" aria-atomic="true">
+              <div><span>Total a abonar</span><output id="nyTotalAmount"></output></div>
+              <div><span>Abonado en USD</span><output id="nyPaidAmountUsd"></output></div>
+              <div class="new-year-balance-due"><span>Saldo pendiente</span><output id="nyBalanceDue"></output></div>
+              <div id="nyOverpaymentField" class="hidden"><span>Excedente abonado</span><output id="nyOverpayment"></output></div>
+            </div>
+            <p id="nyBalanceHint" class="panel-copy"></p>
+          </section>
           <fieldset class="new-year-meals field--wide"><legend>Plato principal de cada persona</legend><p class="panel-copy">Elegí un plato por persona. Podés dejarlo por confirmar y completarlo después.</p><div id="nyMainCourses" class="new-year-meal-fields"></div></fieldset>
           <label class="field field--wide"><span>Alergias y restricciones alimentarias</span><textarea id="nyAllergies" rows="3" maxlength="1000" placeholder="Indicá a qué persona corresponde cada necesidad."></textarea></label>
           <label class="field field--wide"><span>Observaciones</span><textarea id="nyNotes" rows="3" maxlength="2000"></textarea></label>
@@ -616,8 +628,15 @@
       </form>
     </dialog>
 
+    <dialog id="newYearDeleteDialog" class="new-year-dialog new-year-dialog--small" aria-labelledby="newYearDeleteTitle" aria-describedby="newYearDeleteDescription">
+      <header class="modal-header"><div><p class="eyebrow">Año Nuevo</p><h2 id="newYearDeleteTitle">Eliminar reserva</h2></div><button id="newYearCloseDelete" class="icon-button" type="button" aria-label="Cerrar confirmación de eliminación">×</button></header>
+      <p id="newYearDeleteDescription"></p>
+      <p class="panel-copy">Se eliminará el registro y se liberarán sus lugares y cupo. Esta acción no se puede deshacer desde el panel.</p>
+      <p id="newYearDeleteError" class="form-message form-message--error hidden" role="alert"></p>
+      <footer class="modal-actions"><button id="newYearCancelDelete" class="button button--ghost" type="button">Volver</button><button id="newYearConfirmDelete" class="button button--danger" type="button">Eliminar reserva</button></footer>
+    </dialog>
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-    <script type="module" src="main.js?v=20261128-partial"></script>
+    <script type="module" src="main.js?v=20261128-balance"></script>
   </body>
 </html>

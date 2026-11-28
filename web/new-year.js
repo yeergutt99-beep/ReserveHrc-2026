@@ -14,6 +14,26 @@ const POSITIONS = [
 ];
 const FAMILIES = [[50, 51, 52, 53, 54], [60, 61, 62, 63, 64], [11, 21, 31, 41]];
 const MAX_CAPACITY = POSITIONS.length * 4;
+const ADULT_PRICE_USD = 125;
+const CHILD_PRICE_USD = 80;
+const moneyUsd = (value) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'USD', currencyDisplay: 'code' }).format(value);
+
+function balanceFor(booking) {
+  const totalCents = (booking.adults * ADULT_PRICE_USD + booking.children * CHILD_PRICE_USD) * 100;
+  const amount = booking.paymentAmount;
+  let paidCents = null;
+  if (amount === 0 || (amount == null && (booking.status === 'pending' || (booking.status === 'cancelled' && booking.paymentStatus === 'pending')))) paidCents = 0;
+  else if (Number.isFinite(amount) && amount >= 0) {
+    if (booking.paymentCurrency === 'USD') paidCents = Math.round(amount * 100);
+    else if (Number.isFinite(booking.paymentAmountUsd) && booking.paymentAmountUsd >= 0) paidCents = Math.round(booking.paymentAmountUsd * 100);
+  }
+  return {
+    totalAmountUsd: totalCents / 100,
+    paymentAmountUsd: paidCents === null ? null : paidCents / 100,
+    balanceDueUsd: paidCents === null ? null : Math.max(0, totalCents - paidCents) / 100,
+    overpaymentUsd: paidCents === null ? null : Math.max(0, paidCents - totalCents) / 100
+  };
+}
 const STATUS_LABELS = { pending: 'Pendiente de pago', partial: 'Pago parcial', paid: 'Pagado', cancelled: 'Cancelado' };
 const MAIN_COURSES = [
   ['bondiola', 'Bondiola'], ['peceto', 'Peceto Relleno'], ['ojo-de-bife', 'Ojo de Bife'],
@@ -65,6 +85,7 @@ function csvCell(value) {
 export function createNewYearController({ db, functions, notify, onExpire }) {
   const $ = (id) => document.getElementById(id);
   const dialog = $('newYearBookingDialog');
+  const deleteDialog = $('newYearDeleteDialog');
   const updateEvent = httpsCallable(functions, 'updateNewYearEvent');
   const tables = POSITIONS.map(([id, x, y]) => ({ id, x, y, buttons: [] })).sort((a, b) => a.id - b.id);
   const state = {
@@ -86,6 +107,7 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
     error: '',
     busy: false,
     editing: null,
+    deleting: null,
     creatingAt: null,
     generation: 0,
     expiryTimer: null,
@@ -143,6 +165,7 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
     if (!isAvailable) {
       stopSubscriptions();
       if (dialog.open) dialog.close();
+      if (deleteDialog.open) deleteDialog.close();
       if (state.active) {
         state.active = false;
         onExpire();
@@ -399,10 +422,17 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
         unassigned.textContent = booking.status === 'cancelled' ? 'Solicitud cancelada' : 'Ubicación pendiente';
         locations.appendChild(unassigned);
       }
-      information.append(name, contact, status, locations);
+      const balance = balanceFor(booking);
+      const balanceLine = document.createElement('p');
+      balanceLine.className = 'new-year-client-balance';
+      balanceLine.textContent = `${booking.status === 'cancelled' ? 'Cálculo histórico · ' : ''}Total ${moneyUsd(balance.totalAmountUsd)} · Abonado ${balance.paymentAmountUsd === null ? 'sin registrar en USD' : moneyUsd(balance.paymentAmountUsd)} · Saldo ${balance.balanceDueUsd === null ? 'por calcular' : moneyUsd(balance.balanceDueUsd)}${balance.overpaymentUsd > 0 ? ` · Excedente ${moneyUsd(balance.overpaymentUsd)}` : ''}`;
+      information.append(name, contact, status, balanceLine, locations);
       const actions = document.createElement('div');
       actions.className = 'new-year-actions';
       actions.appendChild(actionButton('Editar', () => openBooking(booking)));
+      const remove = actionButton('Eliminar', () => openDeleteBooking(booking));
+      remove.className = 'button button--danger button--compact';
+      actions.appendChild(remove);
       if (booking.status === 'paid') actions.appendChild(actionButton(booking.arrived ? 'Marcar pendiente de llegada' : 'Llegó', () => perform('checkIn', { bookingId: booking.id, arrived: !booking.arrived }, booking)));
       const details = document.createElement('details');
       const summary = document.createElement('summary');
@@ -438,6 +468,8 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
     $('newYearExport').disabled = !loaded || !state.bookings.length || state.busy;
     $('newYearSaveBooking').disabled = state.busy;
     $('newYearSaveBooking').textContent = state.busy ? 'Guardando…' : 'Guardar cliente';
+    $('newYearConfirmDelete').disabled = state.busy;
+    $('newYearConfirmDelete').textContent = state.busy ? 'Eliminando…' : 'Eliminar reserva';
     $('newYearCapacityForm').classList.toggle('hidden', state.user?.role !== 'admin' || !loaded);
     $('newYearCapacityForm').querySelector('button').disabled = state.busy;
     $('newYearPaid').textContent = loaded ? state.event.paidPeople : '—';
@@ -529,7 +561,7 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
     $('newYearBookingTitle').textContent = booking ? 'Editar cliente' : 'Nuevo cliente';
     const fields = {
       nyName: 'name', nyContact: 'contact', nyAdults: 'adults', nyChildren: 'children', nyStatus: 'status',
-      nyPaymentAmount: 'paymentAmount', nyPaymentCurrency: 'paymentCurrency', nyAllergies: 'allergies', nyNotes: 'notes'
+      nyPaymentAmount: 'paymentAmount', nyPaymentCurrency: 'paymentCurrency', nyPaymentUsd: 'paymentAmountUsd', nyAllergies: 'allergies', nyNotes: 'notes'
     };
     if (booking) Object.entries(fields).forEach(([id, key]) => { $(id).value = booking[key] ?? ''; });
     renderPaymentFields();
@@ -550,8 +582,67 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
     $('nyPaymentAmount').min = partial ? '0.01' : '0';
     $('nyPaymentAmountLabel').textContent = partial ? 'Monto abonado *' : 'Monto abonado';
     $('nyPaymentAmountHint').textContent = partial ? 'Ingresá el total abonado hasta ahora. Actualizá este monto si recibe otro pago.' : 'Total abonado hasta ahora.';
+    const needsEquivalent = $('nyPaymentCurrency').value !== 'USD' && Number($('nyPaymentAmount').value) > 0;
+    $('nyPaymentUsdField').classList.toggle('hidden', !needsEquivalent);
+    $('nyPaymentUsd').disabled = !needsEquivalent;
+    renderBalance();
   }
+
+  function renderBalance() {
+    const adults = Number($('nyAdults').value);
+    const children = Number($('nyChildren').value);
+    const valid = [adults, children].every((count) => Number.isInteger(count) && count >= 0) && adults + children > 0 && adults + children <= MAX_CAPACITY;
+    const balance = balanceFor({
+      adults, children, status: $('nyStatus').value, paymentStatus: state.editing?.paymentStatus || 'pending',
+      paymentAmount: $('nyPaymentAmount').value === '' ? null : Number($('nyPaymentAmount').value),
+      paymentCurrency: $('nyPaymentCurrency').value,
+      paymentAmountUsd: $('nyPaymentUsd').value === '' ? null : Number($('nyPaymentUsd').value)
+    });
+    $('nyPriceBreakdown').textContent = valid ? `${adults} adultos × USD ${ADULT_PRICE_USD} + ${children} menores × USD ${CHILD_PRICE_USD}` : 'Completá una cantidad válida de adultos y menores.';
+    $('nyTotalAmount').textContent = valid ? moneyUsd(balance.totalAmountUsd) : '—';
+    $('nyPaidAmountUsd').textContent = !valid ? '—' : balance.paymentAmountUsd === null ? 'Sin registrar' : moneyUsd(balance.paymentAmountUsd);
+    $('nyBalanceDue').textContent = !valid ? '—' : balance.balanceDueUsd === null ? 'Por calcular' : moneyUsd(balance.balanceDueUsd);
+    $('nyOverpaymentField').classList.toggle('hidden', !valid || !(balance.overpaymentUsd > 0));
+    $('nyOverpayment').textContent = balance.overpaymentUsd > 0 ? moneyUsd(balance.overpaymentUsd) : '';
+    $('nyBalanceHint').textContent = !valid ? '' : $('nyStatus').value === 'cancelled' ? 'Cálculo histórico de una reserva cancelada.' : balance.balanceDueUsd === null ? ($('nyPaymentCurrency').value !== 'USD' && Number($('nyPaymentAmount').value) > 0 ? 'Falta el equivalente abonado en USD para calcular el saldo.' : 'Falta registrar el monto abonado para calcular el saldo.') : $('nyStatus').value === 'paid' && balance.balanceDueUsd > 0 ? 'El monto registrado no cubre el total. Revisá el importe o el estado del pago.' : $('nyStatus').value === 'partial' && balance.balanceDueUsd === 0 ? 'El saldo está cubierto. Marcá Pagado cuando el equipo haya verificado el pago completo.' : '';
+  }
+  $('nyPaymentAmount').addEventListener('input', () => {
+    if ($('nyPaymentCurrency').value !== 'USD') $('nyPaymentUsd').value = '';
+    renderPaymentFields();
+  });
+  $('nyPaymentCurrency').addEventListener('change', () => { $('nyPaymentUsd').value = ''; renderPaymentFields(); });
+  $('nyPaymentUsd').addEventListener('input', renderBalance);
   $('nyStatus').addEventListener('change', renderPaymentFields);
+  function openDeleteBooking(booking) {
+    if (!available() || !ready() || state.busy) return;
+    state.deleting = { ...booking };
+    $('newYearDeleteDescription').textContent = `¿Eliminar la reserva de ${booking.name}, de ${booking.peopleCount} personas?`;
+    $('newYearDeleteError').textContent = '';
+    $('newYearDeleteError').classList.add('hidden');
+    deleteDialog.showModal();
+    $('newYearCancelDelete').focus();
+  }
+  $('newYearCloseDelete').addEventListener('click', () => { if (!state.busy) deleteDialog.close(); });
+  $('newYearCancelDelete').addEventListener('click', () => { if (!state.busy) deleteDialog.close(); });
+  deleteDialog.addEventListener('cancel', (event) => { if (state.busy) event.preventDefault(); });
+  $('newYearConfirmDelete').addEventListener('click', async () => {
+    const booking = state.deleting;
+    if (!booking || state.busy) return;
+    const generation = state.generation;
+    $('newYearDeleteError').classList.add('hidden');
+    try {
+      const result = await mutate('deleteBooking', { bookingId: booking.id }, booking);
+      if (result && generation === state.generation) {
+        state.deleting = null;
+        deleteDialog.close();
+        message('Reserva eliminada.');
+      }
+    } catch (error) {
+      if (generation !== state.generation) return;
+      $('newYearDeleteError').textContent = error.message || 'No se pudo eliminar la reserva.';
+      $('newYearDeleteError').classList.remove('hidden');
+    }
+  });
   $('newYearCreateAtTable').addEventListener('click', () => openBooking(null, state.selectedTable));
   $('newYearCloseDialog').addEventListener('click', () => { if (!state.busy) dialog.close(); });
   $('newYearCancelDialog').addEventListener('click', () => { if (!state.busy) dialog.close(); });
@@ -568,6 +659,7 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
         children: Number($('nyChildren').value), status: $('nyStatus').value,
         paymentAmount: $('nyPaymentAmount').value === '' ? null : Number($('nyPaymentAmount').value),
         paymentCurrency: $('nyPaymentCurrency').value,
+        paymentAmountUsd: $('nyPaymentUsd').disabled || $('nyPaymentUsd').value === '' ? null : Number($('nyPaymentUsd').value),
         mainCourses: [...$('nyMainCourses').querySelectorAll('select')].map((select) => select.value),
         allergies: $('nyAllergies').value.trim(), notes: $('nyNotes').value.trim()
       }
@@ -590,8 +682,8 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
     }
   });
   $('newYearSearch').addEventListener('input', () => { state.search = $('newYearSearch').value; renderFloor(); renderBookings(); });
-  $('nyAdults').addEventListener('input', renderMealFields);
-  $('nyChildren').addEventListener('input', renderMealFields);
+  $('nyAdults').addEventListener('input', () => { renderMealFields(); renderBalance(); });
+  $('nyChildren').addEventListener('input', () => { renderMealFields(); renderBalance(); });
   $('newYearKitchenScope').addEventListener('change', renderKitchen);
   $('newYearTable').addEventListener('change', () => { state.assignmentMessage = ''; state.selectedTable = Number($('newYearTable').value); render(); });
   $('newYearAssignBooking').addEventListener('change', () => {
@@ -670,10 +762,11 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
   });
   $('newYearRetry').addEventListener('click', subscribe);
   $('newYearExport').addEventListener('click', () => {
-    const header = ['Titular', 'Contacto', 'Adultos', 'Menores', 'Lugares', 'Estado', 'Estado del pago', 'Monto abonado', 'Moneda', 'Mesas y lugares', 'Llegó', 'Plato por persona', ...MAIN_COURSES.map(([, label]) => label), 'Platos por confirmar', 'Alergias', 'Observaciones', 'Pago verificado por', 'Verificado el', 'Actualizado por'];
+    const header = ['Titular', 'Contacto', 'Adultos', 'Menores', 'Lugares', 'Estado', 'Estado del pago', 'Monto abonado', 'Moneda', 'Total USD', 'Abonado USD', 'Saldo pendiente USD', 'Excedente USD', 'Mesas y lugares', 'Llegó', 'Plato por persona', ...MAIN_COURSES.map(([, label]) => label), 'Platos por confirmar', 'Alergias', 'Observaciones', 'Pago verificado por', 'Verificado el', 'Actualizado por'];
     const rows = state.bookings.map((booking) => [
       booking.name, booking.contact, booking.adults, booking.children, booking.peopleCount, STATUS_LABELS[booking.status],
       STATUS_LABELS[booking.paymentStatus] || 'Pendiente de pago', booking.paymentAmount, booking.paymentCurrency,
+      ...Object.values(balanceFor(booking)),
       (booking.placements || []).map((placement) => `${placement.tableId}: ${placement.count}`).join(' / '), booking.arrived ? 'Sí' : 'No',
       bookingCourses(booking).map((course, index) => `Persona ${index + 1}: ${courseLabel(course)}`).join(' / '),
       ...MAIN_COURSES.map(([id]) => bookingCourses(booking).filter((course) => course === id).length),
@@ -707,6 +800,7 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
       state.picked.clear();
       state.search = '';
       state.editing = null;
+      state.deleting = null;
       state.selectedTable = 41;
       state.selectedBooking = '';
       state.assignmentMessage = '';
@@ -726,6 +820,9 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
       $('newYearAssignBooking').replaceChildren();
       $('newYearBookingForm').reset();
       if (dialog.open) dialog.close();
+      if (deleteDialog.open) deleteDialog.close();
+      $('newYearDeleteDescription').textContent = '';
+      $('newYearDeleteError').textContent = '';
       message();
       render();
       checkExpiry();

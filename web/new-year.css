@@ -271,6 +271,14 @@
 .new-year-status--partial { color: #ffbd7c; }
 .new-year-status--cancelled { color: var(--muted); }
 
+.new-year-client-balance { margin-top: 0.6rem; color: var(--gold-bright); font-size: 0.875rem; }
+.new-year-balance { min-width: 0; padding: 1rem; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: rgba(230, 184, 77, 0.04); }
+.new-year-balance h3 { margin: 0 0 0.5rem; }
+.new-year-balance-values { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0; }
+.new-year-balance-values span { display: block; margin-bottom: 0.4rem; color: var(--muted); font-size: 0.8rem; }
+.new-year-balance-values output { font-weight: 700; font-size: 1.05rem; overflow-wrap: anywhere; }
+.new-year-balance-due output { color: var(--gold-bright); }
+
 .new-year-location-list {
   display: flex;
   flex-wrap: wrap;
@@ -292,6 +300,7 @@
 .new-year-dialog::backdrop {
   background: rgba(0, 0, 0, 0.75);
 }
+.new-year-dialog--small { width: min(520px, calc(100% - 2rem)); }
 
 .new-year-dialog .field small {
   color: var(--muted);
@@ -371,6 +380,7 @@
 }
 
 @media (max-width: 480px) {
+  .new-year-balance-values { grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
   .new-year-seat-panel { grid-template-columns: minmax(0, 1fr); }
   .new-year-capacity { width: 100%; }
   .new-year-meal-fields { grid-template-columns: minmax(0, 1fr); }

@@ -52,6 +52,14 @@ lugares con pago completo o parcial. Los pendientes sin pago quedan en seguimien
 El gráfico de cocina permite consultarlos por separado y la exportación incluye
 el estado y el monto. Cancelar conserva el registro del pago parcial.
 
+El total se calcula en USD: adultos × 125 + menores × 80. Se resta el total
+abonado en USD para obtener el saldo y los excedentes se muestran por separado.
+Para pagos en otra moneda, el equipo registra el equivalente abonado en USD;
+sin ese dato el saldo queda por calcular. Los registros pagados sin monto previo
+no reciben un importe inventado. Los cálculos también se validan en Functions.
+Eliminar reserva requiere confirmación en el panel y elimina el documento junto
+con la actualización de cupo y ocupación en una misma transacción.
+
 ## Modelo de reserva
 
 ```json

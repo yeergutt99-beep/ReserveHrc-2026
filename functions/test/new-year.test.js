@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {
   TABLE_IDS,
   MAX_CAPACITY,
+  calculateNewYearBalance,
   createNewYearEvent,
   changeNewYearBooking,
   changeNewYearConfiguration
@@ -21,6 +22,76 @@ function fields(overrides = {}) {
 function save(event, previous, overrides = {}, extra = {}) {
   return changeNewYearBooking(event, previous, 'saveBooking', { fields: fields(overrides), ...extra }, actor, now);
 }
+
+test('2 adultos y 1 menor suman USD 330 y el saldo resta lo abonado con precisión de centavos', () => {
+  const pending = save(createNewYearEvent('hrc'), null, { adults: 2, children: 1 });
+  assert.equal(pending.booking.totalAmountUsd, 330);
+  assert.equal(pending.booking.paymentAmountUsd, 0);
+  assert.equal(pending.booking.balanceDueUsd, 330);
+  const partial = save(pending.event, pending.booking, { adults: 2, children: 1, status: 'partial', paymentAmount: 100.10 });
+  assert.equal(partial.booking.balanceDueUsd, 229.90);
+  assert.equal(partial.booking.paymentAmountUsd, 100.10);
+  const changed = save(partial.event, partial.booking, { adults: 1, children: 2, status: 'partial', paymentAmount: 100.10 });
+  assert.equal(changed.booking.totalAmountUsd, 285);
+  assert.equal(changed.booking.balanceDueUsd, 184.90);
+});
+
+test('el total se calcula en el servidor y no se aceptan totales o equivalentes USD inventados por el cliente', () => {
+  const saved = save(createNewYearEvent('hrc'), null, { adults: 2, children: 1, status: 'partial', paymentAmount: 100, paymentAmountUsd: 9999, totalAmountUsd: 1, balanceDueUsd: 0 });
+  assert.equal(saved.booking.totalAmountUsd, 330);
+  assert.equal(saved.booking.paymentAmountUsd, 100);
+  assert.equal(saved.booking.balanceDueUsd, 230);
+});
+
+test('otras monedas necesitan un equivalente USD y actualizar el importe evita usar una conversión anterior', () => {
+  const saved = save(createNewYearEvent('hrc'), null, { adults: 2, children: 1, status: 'partial', paymentAmount: 100000, paymentCurrency: 'ARS' });
+  assert.equal(saved.booking.totalAmountUsd, 330);
+  assert.equal(saved.booking.balanceDueUsd, null);
+  const converted = save(saved.event, saved.booking, { adults: 2, children: 1, status: 'partial', paymentAmount: 100000, paymentCurrency: 'ARS', paymentAmountUsd: 80 });
+  assert.equal(converted.booking.balanceDueUsd, 250);
+  const unchanged = save(converted.event, converted.booking, { adults: 2, children: 1, status: 'partial', paymentAmount: 100000, paymentCurrency: 'ARS', notes: 'Edición de cliente anterior' });
+  assert.equal(unchanged.booking.balanceDueUsd, 250);
+  const changed = save(unchanged.event, unchanged.booking, { adults: 2, children: 1, status: 'partial', paymentAmount: 200000, paymentCurrency: 'ARS' });
+  assert.equal(changed.booking.balanceDueUsd, null);
+  for (const invalid of [-1, NaN, Infinity, '80', 1e12 + 1]) {
+    assert.throws(() => save(saved.event, saved.booking, { status: 'partial', paymentAmount: 100000, paymentCurrency: 'ARS', paymentAmountUsd: invalid }), /equivalente/);
+  }
+});
+
+test('un excedente nunca produce saldo negativo y completar el saldo no cambia automáticamente el estado', () => {
+  const saved = save(createNewYearEvent('hrc'), null, { adults: 2, children: 1, status: 'partial', paymentAmount: 400 });
+  assert.equal(saved.booking.balanceDueUsd, 0);
+  assert.equal(saved.booking.overpaymentUsd, 70);
+  assert.equal(saved.booking.status, 'partial');
+});
+
+test('los registros antiguos pagados sin monto conservan el saldo desconocido y los pendientes parten de cero', () => {
+  assert.equal(calculateNewYearBalance({ adults: 2, children: 1, status: 'paid', paymentCurrency: 'USD', paymentAmount: null }).balanceDueUsd, null);
+  assert.equal(calculateNewYearBalance({ adults: 0, children: 2, status: 'pending', paymentCurrency: 'USD', paymentAmount: null }).balanceDueUsd, 160);
+  assert.equal(calculateNewYearBalance({ adults: 2, children: 0, status: 'paid', paymentCurrency: 'USD', paymentAmount: 200 }).balanceDueUsd, 50);
+});
+
+test('eliminar una reserva pagada libera solo sus lugares y conserva al otro cliente de la mesa', () => {
+  const first = save(createNewYearEvent('hrc'), null, { status: 'paid' }, { tableId: 25 });
+  const second = save(first.event, null, { status: 'partial', paymentAmount: 50 }, { tableId: 25 });
+  const before = structuredClone(second);
+  const deleted = changeNewYearBooking(second.event, second.booking, 'deleteBooking', {}, actor, now);
+  assert.equal(deleted.booking, null);
+  assert.equal(deleted.event.paidPeople, 2);
+  assert.equal(deleted.event.tableOccupancy[25], 2);
+  assert.deepEqual(second, before);
+});
+
+test('eliminar pendientes y cancelados no descuenta cupo confirmado ni vuelve a liberar una reserva cancelada', () => {
+  const pending = save(createNewYearEvent('hrc'), null);
+  const deletedPending = changeNewYearBooking(pending.event, pending.booking, 'deleteBooking', {}, actor, now);
+  assert.equal(deletedPending.event.pendingPeople, 0);
+  assert.equal(deletedPending.event.paidPeople, 0);
+  const cancelled = save(deletedPending.event, null, { status: 'cancelled' });
+  const deletedCancelled = changeNewYearBooking(cancelled.event, cancelled.booking, 'deleteBooking', {}, actor, now);
+  assert.equal(deletedCancelled.event.pendingPeople, 0);
+  assert.equal(deletedCancelled.event.paidPeople, 0);
+});
 
 test('el plano contiene 44 mesas de cuatro lugares con las cuatro filas corregidas', () => {
   assert.equal(MAX_CAPACITY, 176);

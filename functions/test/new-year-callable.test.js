@@ -28,9 +28,10 @@ function setup(t) {
       const writes = [];
       const result = await handler({
         get: async (ref) => snapshot(ref.path),
-        set: (ref, data) => writes.push([ref.path, structuredClone(data)])
+        set: (ref, data) => writes.push([ref.path, structuredClone(data)]),
+        delete: (ref) => writes.push([ref.path, null])
       });
-      writes.forEach(([path, data]) => records.set(path, data));
+      writes.forEach(([path, data]) => data === null ? records.delete(path) : records.set(path, data));
       return result;
     });
     queue = operation.catch(() => {});
@@ -73,6 +74,38 @@ test('reintentar una misma solicitud no duplica la reserva ni el contador', asyn
   assert.equal(repeated.bookingVersion, 1);
   assert.equal(records.get(eventPath).paidPeople, 2);
   assert.equal(records.get(eventPath).revision, 1);
+});
+
+test('el saldo calculado se persiste con el precio oficial y el pago parcial', async (t) => {
+  const { call, records } = setup(t);
+  await call(createPayload('balance', { adults:2, children:1, status:'partial', paymentAmount:100, totalAmountUsd:1, balanceDueUsd:0 }));
+  const booking = records.get(`${eventPath}/bookings/balance`);
+  assert.equal(booking.totalAmountUsd,330);
+  assert.equal(booking.balanceDueUsd,230);
+  assert.equal(records.get(eventPath).paidPeople,3);
+});
+
+test('eliminar y reintentar la eliminación libera asientos una sola vez y rechaza una versión anterior', async (t) => {
+  const { call, records } = setup(t);
+  await call({ ...createPayload('delete-me', { status:'partial', paymentAmount:50 }), tableId:25 });
+  const payload = { action:'deleteBooking', bookingId:'delete-me', requestId:'delete-request', expectedVersion:1 };
+  await assert.rejects(call({ ...payload, expectedVersion:0 }), {code:'failed-precondition'});
+  assert.equal(records.get(eventPath).tableOccupancy[25],2);
+  await call(payload);
+  const event = structuredClone(records.get(eventPath));
+  assert.equal(records.has(`${eventPath}/bookings/delete-me`),false);
+  assert.equal(event.tableOccupancy[25],0);
+  assert.equal(event.paidPeople,0);
+  await call(payload);
+  assert.deepEqual(records.get(eventPath),event);
+});
+
+test('eliminar en otra empresa no elimina un cliente de la empresa original', async (t) => {
+  const { call, records } = setup(t);
+  await call(createPayload('private-booking'));
+  await call({ action:'deleteBooking', bookingId:'private-booking', requestId:'delete-other-company', expectedVersion:1 }, 'other');
+  assert.equal(records.has(`${eventPath}/bookings/private-booking`),true);
+  assert.equal(records.get(eventPath).paidPeople,2);
 });
 
 test('los platos por persona se guardan en la transacción y una elección inválida no cambia el cliente', async (t) => {
