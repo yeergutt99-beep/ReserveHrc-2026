@@ -12,6 +12,25 @@ const TABLE_IDS = [
 const MERGE_FAMILIES = [[50, 51, 52, 53, 54], [60, 61, 62, 63, 64], [11, 21, 31, 41]];
 const MAX_CAPACITY = TABLE_IDS.length * 4;
 const MAIN_COURSE_IDS = ['bondiola', 'peceto', 'ojo-de-bife', 'lasana-berenjenas', 'canelones-verdura'];
+const ADULT_PRICE_USD = 125;
+const CHILD_PRICE_USD = 80;
+
+function calculateNewYearBalance(booking) {
+  const totalCents = (booking.adults * ADULT_PRICE_USD + booking.children * CHILD_PRICE_USD) * 100;
+  const amount = booking.paymentAmount;
+  let paidCents = null;
+  if (amount === 0 || (amount == null && (booking.status === 'pending' || (booking.status === 'cancelled' && booking.paymentStatus === 'pending')))) paidCents = 0;
+  else if (Number.isFinite(amount) && amount >= 0) {
+    if (booking.paymentCurrency === 'USD') paidCents = Math.round(amount * 100);
+    else if (Number.isFinite(booking.paymentAmountUsd) && booking.paymentAmountUsd >= 0) paidCents = Math.round(booking.paymentAmountUsd * 100);
+  }
+  return {
+    totalAmountUsd: totalCents / 100,
+    paymentAmountUsd: paidCents === null ? null : paidCents / 100,
+    balanceDueUsd: paidCents === null ? null : Math.max(0, totalCents - paidCents) / 100,
+    overpaymentUsd: paidCents === null ? null : Math.max(0, paidCents - totalCents) / 100
+  };
+}
 
 class NewYearError extends Error {
   constructor(code, message) {
@@ -81,6 +100,12 @@ function sanitizeBooking(fields, previous) {
   const paymentAmount = fields.paymentAmount ?? null;
   requireCondition(paymentAmount === null || (Number.isFinite(paymentAmount) && paymentAmount >= 0 && paymentAmount <= 1e12), 'El importe recibido no es válido.');
   requireCondition(['USD', 'ARS', 'EUR', 'BRL'].includes(fields.paymentCurrency), 'La moneda del pago no es válida.');
+  let paymentAmountUsd = null;
+  if (fields.paymentCurrency !== 'USD' && paymentAmount > 0) {
+    paymentAmountUsd = fields.paymentAmountUsd === undefined && previous?.paymentCurrency === fields.paymentCurrency && previous?.paymentAmount === paymentAmount
+      ? previous.paymentAmountUsd ?? null : fields.paymentAmountUsd ?? null;
+    requireCondition(paymentAmountUsd === null || (Number.isFinite(paymentAmountUsd) && paymentAmountUsd >= 0 && paymentAmountUsd <= 1e12), 'El equivalente abonado en USD no es válido.');
+  }
   return {
     name: text(fields.name, 'Nombre del titular', 120, true),
     contact: text(fields.contact, 'Contacto', 160),
@@ -90,6 +115,7 @@ function sanitizeBooking(fields, previous) {
     status: fields.status,
     paymentAmount,
     paymentCurrency: fields.paymentCurrency,
+    paymentAmountUsd,
     mainCourses,
     allergies: text(fields.allergies, 'Alergias', 1000),
     notes: text(fields.notes, 'Observaciones', 2000)
@@ -140,6 +166,9 @@ function updateCounters(event, previous, booking) {
 
 function changeNewYearBooking(event, previous, action, payload, actor, now) {
   requireCondition(action === 'saveBooking' || previous, 'El cliente ya no está disponible. Volvé a cargar el evento.', 'not-found');
+  if (action === 'deleteBooking') {
+    return { event: updateCounters(event, previous, { ...previous, status: 'cancelled', placements: [] }), booking: null };
+  }
   let booking = {
     ...previous,
     placements: (previous?.placements || []).map((placement) => ({ ...placement }))
@@ -192,6 +221,7 @@ function changeNewYearBooking(event, previous, action, payload, actor, now) {
   booking.updatedByName = actor.name;
   booking.createdAt = previous?.createdAt || now;
   booking.createdBy = previous?.createdBy || actor.uid;
+  Object.assign(booking, calculateNewYearBalance(booking));
   return { event: updateCounters(event, previous, booking), booking };
 }
 
@@ -224,6 +254,7 @@ module.exports = {
   NEW_YEAR_EXPIRES_AT,
   TABLE_IDS,
   MAX_CAPACITY,
+  calculateNewYearBalance,
   NewYearError,
   createNewYearEvent,
   changeNewYearBooking,

@@ -56,7 +56,7 @@ exports.updateNewYearEvent = onCall({ region: 'us-central1' }, async (request) =
     throw new HttpsError('failed-precondition', 'La gestión de Año Nuevo finalizó el 2 de enero de 2027.');
   }
   const payload = request.data || {};
-  const bookingActions = ['saveBooking', 'setStatus', 'assign', 'release', 'checkIn'];
+  const bookingActions = ['saveBooking', 'setStatus', 'assign', 'release', 'checkIn', 'deleteBooking'];
   const configurationActions = ['setCapacity', 'combine', 'uncombine'];
   const isBookingAction = bookingActions.includes(payload.action);
   if (!isBookingAction && !configurationActions.includes(payload.action)) {
@@ -84,6 +84,9 @@ exports.updateNewYearEvent = onCall({ region: 'us-central1' }, async (request) =
         const bookingRef = eventRef.collection('bookings').doc(payload.bookingId);
         const bookingSnapshot = await transaction.get(bookingRef);
         const previous = bookingSnapshot.exists ? bookingSnapshot.data() : null;
+        if (payload.action === 'deleteBooking' && !previous) {
+          return { bookingId: payload.bookingId, bookingVersion: null, revision: event.revision };
+        }
         if (previous?.lastRequestId === payload.requestId) {
           return { bookingId: payload.bookingId, bookingVersion: previous.version, revision: event.revision };
         }
@@ -92,8 +95,9 @@ exports.updateNewYearEvent = onCall({ region: 'us-central1' }, async (request) =
         }
         const result = changeNewYearBooking(event, previous, payload.action, payload, actor, now);
         nextEvent = result.event;
-        bookingVersion = result.booking.version;
-        transaction.set(bookingRef, { ...result.booking, lastRequestId: payload.requestId });
+        bookingVersion = result.booking?.version;
+        if (result.booking) transaction.set(bookingRef, { ...result.booking, lastRequestId: payload.requestId });
+        else transaction.delete(bookingRef);
       } else {
         if (event.lastConfigurationRequestId === payload.requestId) return { revision: event.revision };
         if (!Number.isInteger(payload.expectedRevision) || payload.expectedRevision !== event.revision) {
