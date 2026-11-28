@@ -13,7 +13,7 @@
       rel="stylesheet"
     >
     <link rel="stylesheet" href="styles.css">
-    <link rel="stylesheet" href="new-year.css?v=20261120-panel">
+    <link rel="stylesheet" href="new-year.css?v=20261128-partial">
   </head>
   <body>
     <div class="background-glow background-glow--red"></div>
@@ -425,8 +425,8 @@
           </div>
 
           <div class="stats-grid" aria-label="Cubiertos del evento" aria-live="polite">
-            <article class="stat-card"><span class="stat-label">Confirmados</span><strong id="newYearPaid" class="stat-value">—</strong><span class="stat-detail">lugares con pago verificado</span></article>
-            <article class="stat-card"><span class="stat-label">Pendientes</span><strong id="newYearPending" class="stat-value">—</strong><span class="stat-detail">lugares en seguimiento</span></article>
+            <article class="stat-card"><span class="stat-label">Confirmados</span><strong id="newYearPaid" class="stat-value">—</strong><span class="stat-detail">lugares con pago completo o parcial</span></article>
+            <article class="stat-card"><span class="stat-label">Pendientes</span><strong id="newYearPending" class="stat-value">—</strong><span class="stat-detail">lugares pendientes de pago</span></article>
             <article class="stat-card"><span class="stat-label">Disponibles</span><strong id="newYearAvailable" class="stat-value">—</strong><span id="newYearCapacityLabel" class="stat-detail">cupo del evento</span></article>
           </div>
 
@@ -493,7 +493,7 @@
             <section class="panel new-year-kitchen" aria-labelledby="newYearKitchenTitle">
               <div class="panel-header">
                 <div><h2 id="newYearKitchenTitle">Platos principales · Cocina</h2><p class="panel-copy">Porciones elegidas en las reservas del evento.</p></div>
-                <label class="field"><span>Contar reservas</span><select id="newYearKitchenScope"><option value="paid">Pagadas</option><option value="pending">Pendientes de pago</option><option value="active">Todas las activas</option></select></label>
+                <label class="field"><span>Contar reservas</span><select id="newYearKitchenScope"><option value="confirmed">Confirmadas (pago completo o parcial)</option><option value="paid">Pago completo</option><option value="partial">Pago parcial</option><option value="pending">Pendientes de pago</option><option value="active">Todas las activas</option></select></label>
               </div>
               <p id="newYearKitchenSummary" class="panel-copy" aria-live="polite"></p>
               <div id="newYearKitchenChart" class="new-year-dish-chart" aria-label="Cantidad de porciones por plato principal"></div>
@@ -603,8 +603,8 @@
           <label class="field field--wide"><span>Teléfono o correo</span><input id="nyContact" type="text" maxlength="160"></label>
           <label class="field"><span>Adultos</span><input id="nyAdults" type="number" min="0" max="176" value="1" required></label>
           <label class="field"><span>Menores</span><input id="nyChildren" type="number" min="0" max="176" value="0" required></label>
-          <label class="field field--wide"><span>Estado</span><select id="nyStatus"><option value="pending">Pendiente de pago</option><option value="paid">Pagado y confirmado</option><option value="cancelled">Cancelado</option></select><small>Marcá Pagado cuando el equipo haya verificado el pago.</small></label>
-          <label class="field"><span>Importe recibido</span><input id="nyPaymentAmount" type="number" min="0" step="0.01"></label>
+          <label class="field field--wide"><span>Estado</span><select id="nyStatus"><option value="pending">Pendiente de pago</option><option value="partial">Pago parcial</option><option value="paid">Pagado y confirmado</option><option value="cancelled">Cancelado</option></select><small>Marcá Pagado cuando el equipo haya verificado el pago completo.</small></label>
+          <label class="field"><span id="nyPaymentAmountLabel">Monto abonado</span><input id="nyPaymentAmount" type="number" min="0" max="1000000000000" step="0.01" aria-describedby="nyPaymentAmountHint"><small id="nyPaymentAmountHint">Total abonado hasta ahora.</small></label>
           <label class="field"><span>Moneda</span><select id="nyPaymentCurrency"><option>USD</option><option>ARS</option><option>EUR</option><option>BRL</option></select></label>
           <fieldset class="new-year-meals field--wide"><legend>Plato principal de cada persona</legend><p class="panel-copy">Elegí un plato por persona. Podés dejarlo por confirmar y completarlo después.</p><div id="nyMainCourses" class="new-year-meal-fields"></div></fieldset>
           <label class="field field--wide"><span>Alergias y restricciones alimentarias</span><textarea id="nyAllergies" rows="3" maxlength="1000" placeholder="Indicá a qué persona corresponde cada necesidad."></textarea></label>
@@ -618,6 +618,6 @@
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-    <script type="module" src="main.js?v=20261120-panel"></script>
+    <script type="module" src="main.js?v=20261128-partial"></script>
   </body>
 </html>

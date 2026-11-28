@@ -14,7 +14,7 @@ const POSITIONS = [
 ];
 const FAMILIES = [[50, 51, 52, 53, 54], [60, 61, 62, 63, 64], [11, 21, 31, 41]];
 const MAX_CAPACITY = POSITIONS.length * 4;
-const STATUS_LABELS = { pending: 'Pendiente de pago', paid: 'Pagado', cancelled: 'Cancelado' };
+const STATUS_LABELS = { pending: 'Pendiente de pago', partial: 'Pago parcial', paid: 'Pagado', cancelled: 'Cancelado' };
 const MAIN_COURSES = [
   ['bondiola', 'Bondiola'], ['peceto', 'Peceto Relleno'], ['ojo-de-bife', 'Ojo de Bife'],
   ['lasana-berenjenas', 'Lasaña de Berenjenas (Veggie)'], ['canelones-verdura', 'Canelones de Verdura (Veggie)']
@@ -316,9 +316,9 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
     $('newYearTableOccupancy').textContent = `${count} de ${members.length * 4} lugares asignados`;
     $('newYearUnmerge').disabled = members.length < 2 || state.busy;
     $('newYearUnmerge').textContent = members.length > 1 ? `Descombinar ${members.join(' + ')}` : 'Descombinar mesas';
-    const unassigned = state.bookings.filter((booking) => booking.status === 'paid' && assignedPlaces(booking) < booking.peopleCount);
+    const unassigned = state.bookings.filter((booking) => ['paid', 'partial'].includes(booking.status) && assignedPlaces(booking) < booking.peopleCount);
     if (!unassigned.some((booking) => booking.id === state.selectedBooking)) state.selectedBooking = '';
-    const bookingOptions = [['', unassigned.length ? 'Elegí un cliente' : 'Sin pagados por ubicar'], ...unassigned.map((booking) => [booking.id, `${booking.name} · ${booking.peopleCount - assignedPlaces(booking)} por ubicar`])];
+    const bookingOptions = [['', unassigned.length ? 'Elegí un cliente' : 'Sin clientes con pago por ubicar'], ...unassigned.map((booking) => [booking.id, `${booking.name} · ${booking.peopleCount - assignedPlaces(booking)} por ubicar${booking.status === 'partial' ? ' · Pago parcial' : ''}`])];
     syncOptions($('newYearAssignBooking'), bookingOptions, state.selectedBooking);
     $('newYearAssignBooking').disabled = state.busy || state.mergeMode || !unassigned.length;
     const booking = unassigned.find((item) => item.id === state.selectedBooking);
@@ -328,7 +328,7 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
     $('newYearAssign').disabled = !maximum || state.busy || state.mergeMode;
     $('newYearAssign').textContent = state.assigning ? 'Asignando…' : 'Asignar lugares';
     const pending = state.bookings.filter((item) => item.status === 'pending').length;
-    $('newYearAssignHint').textContent = maximum ? `Quedan ${members.length * 4 - count} lugares libres. Este cliente tiene ${booking.peopleCount - assignedPlaces(booking)} por ubicar. Podés distribuir el grupo entre varias mesas o combinarlas.` : count === members.length * 4 ? 'Mesa completa. Elegí otra mesa o combiná mesas del mismo sector.' : unassigned.length ? 'Elegí un cliente con pago verificado para asignar sus lugares.' : pending ? `Hay ${pending} clientes pendientes de pago. Para ubicarlos, editá su estado en Clientes del evento cuando el equipo haya verificado el pago.` : 'Sin lugares confirmados pendientes de ubicación.';
+    $('newYearAssignHint').textContent = maximum ? `Quedan ${members.length * 4 - count} lugares libres. Este cliente tiene ${booking.peopleCount - assignedPlaces(booking)} por ubicar. Podés distribuir el grupo entre varias mesas o combinarlas.` : count === members.length * 4 ? 'Mesa completa. Elegí otra mesa o combiná mesas del mismo sector.' : unassigned.length ? 'Elegí un cliente con pago parcial o completo para asignar sus lugares.' : pending ? `Hay ${pending} clientes pendientes de pago. Para ubicarlos, editá su estado en Clientes del evento cuando el equipo haya verificado un pago parcial o completo.` : 'Sin lugares confirmados pendientes de ubicación.';
     $('newYearAssignMessage').textContent = state.assignmentMessage;
     $('newYearAssignMessage').classList.toggle('hidden', !state.assignmentMessage);
     $('newYearAssignMessage').classList.toggle('form-message--error', state.assignmentError);
@@ -373,6 +373,7 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
       const status = document.createElement('span');
       status.className = `status-badge new-year-status--${booking.status}`;
       status.textContent = STATUS_LABELS[booking.status] || booking.status;
+      if (booking.status === 'partial') status.textContent += ` · ${booking.paymentCurrency} ${booking.paymentAmount}`;
       const locations = document.createElement('div');
       locations.className = 'new-year-location-list';
       const groups = new Map();
@@ -413,9 +414,9 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
         `Alergias informadas: ${booking.allergies || 'Sin información registrada.'}`,
         `Observaciones: ${booking.notes || 'Sin observaciones.'}`
       ];
-      if (booking.paymentAmount !== null && booking.paymentAmount !== undefined) lines.push(`Importe registrado: ${booking.paymentCurrency} ${booking.paymentAmount}.`);
-      if (booking.paymentVerifiedAt) lines.push(`Pago verificado por ${booking.paymentVerifiedByName || 'el equipo'} el ${dateLabel(booking.paymentVerifiedAt)}.`);
-      if (booking.status === 'cancelled' && booking.paymentStatus === 'paid') lines.push('Tiene un pago registrado.');
+      if (booking.paymentAmount !== null && booking.paymentAmount !== undefined) lines.push(`Monto abonado: ${booking.paymentCurrency} ${booking.paymentAmount}.`);
+      if (booking.paymentStatus === 'paid' && booking.paymentVerifiedAt) lines.push(`Pago completo verificado por ${booking.paymentVerifiedByName || 'el equipo'} el ${dateLabel(booking.paymentVerifiedAt)}.`);
+      if (booking.status === 'cancelled' && ['paid', 'partial'].includes(booking.paymentStatus)) lines.push(`Tiene un ${booking.paymentStatus === 'partial' ? 'pago parcial' : 'pago'} registrado.`);
       lines.push(`Último cambio por ${booking.updatedByName || 'el equipo'} el ${dateLabel(booking.updatedAt)}.`);
       for (const line of lines) {
         const paragraph = document.createElement('p');
@@ -463,7 +464,7 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
 
   function renderKitchen() {
     const scope = $('newYearKitchenScope').value;
-    const bookings = state.bookings.filter((booking) => scope === 'active' ? booking.status === 'paid' || booking.status === 'pending' : booking.status === scope);
+    const bookings = state.bookings.filter((booking) => scope === 'confirmed' ? ['paid', 'partial'].includes(booking.status) : scope === 'active' ? ['paid', 'partial', 'pending'].includes(booking.status) : booking.status === scope);
     const counts = new Map(MAIN_COURSES.map(([id]) => [id, 0]));
     let missing = 0;
     for (const booking of bookings) for (const course of bookingCourses(booking)) {
@@ -531,17 +532,26 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
       nyPaymentAmount: 'paymentAmount', nyPaymentCurrency: 'paymentCurrency', nyAllergies: 'allergies', nyNotes: 'notes'
     };
     if (booking) Object.entries(fields).forEach(([id, key]) => { $(id).value = booking[key] ?? ''; });
+    renderPaymentFields();
     state.mealDraft = booking ? bookingCourses(booking) : [];
     $('nyMainCourses').replaceChildren();
     renderMealFields();
     $('newYearFormError').classList.add('hidden');
     $('newYearDialogPlacement').classList.toggle('hidden', atTable === null);
-    $('newYearDialogPlacement').textContent = atTable === null ? '' : `Al marcar Pagado, los lugares se asignarán a ${groupLabel(groupFor(atTable)).toLowerCase()}. Los clientes pendientes quedan en seguimiento.`;
+    $('newYearDialogPlacement').textContent = atTable === null ? '' : `Al marcar Pagado o Pago parcial, los lugares se asignarán a ${groupLabel(groupFor(atTable)).toLowerCase()}. Los clientes pendientes quedan en seguimiento.`;
     dialog.showModal();
     $('nyName').focus();
   }
 
   $('newYearNewBooking').addEventListener('click', () => openBooking());
+  function renderPaymentFields() {
+    const partial = $('nyStatus').value === 'partial';
+    $('nyPaymentAmount').required = partial;
+    $('nyPaymentAmount').min = partial ? '0.01' : '0';
+    $('nyPaymentAmountLabel').textContent = partial ? 'Monto abonado *' : 'Monto abonado';
+    $('nyPaymentAmountHint').textContent = partial ? 'Ingresá el total abonado hasta ahora. Actualizá este monto si recibe otro pago.' : 'Total abonado hasta ahora.';
+  }
+  $('nyStatus').addEventListener('change', renderPaymentFields);
   $('newYearCreateAtTable').addEventListener('click', () => openBooking(null, state.selectedTable));
   $('newYearCloseDialog').addEventListener('click', () => { if (!state.busy) dialog.close(); });
   $('newYearCancelDialog').addEventListener('click', () => { if (!state.busy) dialog.close(); });
@@ -660,15 +670,15 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
   });
   $('newYearRetry').addEventListener('click', subscribe);
   $('newYearExport').addEventListener('click', () => {
-    const header = ['Titular', 'Contacto', 'Adultos', 'Menores', 'Lugares', 'Estado', 'Estado del pago', 'Importe', 'Moneda', 'Mesas y lugares', 'Llegó', 'Plato por persona', ...MAIN_COURSES.map(([, label]) => label), 'Platos por confirmar', 'Alergias', 'Observaciones', 'Pago verificado por', 'Verificado el', 'Actualizado por'];
+    const header = ['Titular', 'Contacto', 'Adultos', 'Menores', 'Lugares', 'Estado', 'Estado del pago', 'Monto abonado', 'Moneda', 'Mesas y lugares', 'Llegó', 'Plato por persona', ...MAIN_COURSES.map(([, label]) => label), 'Platos por confirmar', 'Alergias', 'Observaciones', 'Pago verificado por', 'Verificado el', 'Actualizado por'];
     const rows = state.bookings.map((booking) => [
       booking.name, booking.contact, booking.adults, booking.children, booking.peopleCount, STATUS_LABELS[booking.status],
-      booking.paymentStatus === 'paid' ? 'Pagado' : 'Pendiente', booking.paymentAmount, booking.paymentCurrency,
+      STATUS_LABELS[booking.paymentStatus] || 'Pendiente de pago', booking.paymentAmount, booking.paymentCurrency,
       (booking.placements || []).map((placement) => `${placement.tableId}: ${placement.count}`).join(' / '), booking.arrived ? 'Sí' : 'No',
       bookingCourses(booking).map((course, index) => `Persona ${index + 1}: ${courseLabel(course)}`).join(' / '),
       ...MAIN_COURSES.map(([id]) => bookingCourses(booking).filter((course) => course === id).length),
-      bookingCourses(booking).filter((course) => !course).length, booking.allergies, booking.notes, booking.paymentVerifiedByName,
-      dateLabel(booking.paymentVerifiedAt), booking.updatedByName
+      bookingCourses(booking).filter((course) => !course).length, booking.allergies, booking.notes, booking.paymentStatus === 'paid' ? booking.paymentVerifiedByName : '',
+      booking.paymentStatus === 'paid' ? dateLabel(booking.paymentVerifiedAt) : '', booking.updatedByName
     ]);
     const csv = '\uFEFF' + [header, ...rows].map((row) => row.map(csvCell).join(';')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -709,7 +719,7 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
       $('nyMainCourses').replaceChildren();
       $('newYearKitchenChart').replaceChildren();
       $('newYearKitchenSummary').textContent = '';
-      $('newYearKitchenScope').value = 'paid';
+      $('newYearKitchenScope').value = 'confirmed';
       $('newYearAssignMessage').textContent = '';
       $('newYearAssignMessage').classList.add('hidden');
       $('newYearTable').replaceChildren();
