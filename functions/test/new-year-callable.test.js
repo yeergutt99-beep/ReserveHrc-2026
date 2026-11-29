@@ -85,6 +85,33 @@ test('el saldo calculado se persiste con el precio oficial y el pago parcial', a
   assert.equal(records.get(eventPath).paidPeople,3);
 });
 
+test('reintentar el saldo recibido en recepción no duplica el pago ni el cupo', async (t) => {
+  const {call,records}=setup(t);
+  await call({...createPayload('reception',{status:'partial',paymentAmount:100}),tableId:25});
+  const payload={action:'completePayment',bookingId:'reception',requestId:'reception-payment',expectedVersion:1,receivedAmountUsd:150,paymentVerified:true};
+  await call(payload);
+  await call(payload);
+  const booking=records.get(`${eventPath}/bookings/reception`);
+  assert.equal(booking.paymentAmount,250);
+  assert.equal(booking.version,2);
+  assert.equal(booking.status,'paid');
+  assert.equal(records.get(eventPath).paidPeople,2);
+  assert.equal(records.get(eventPath).revision,2);
+  await call({action:'checkIn',bookingId:'reception',requestId:'reception-arrival',expectedVersion:2,arrived:true});
+  assert.equal(records.get(`${eventPath}/bookings/reception`).arrived,true);
+});
+
+test('un saldo o una versión desactualizados se rechazan sin registrar importes parciales', async (t) => {
+  const {call,records}=setup(t);
+  await call(createPayload('reception-stale',{status:'partial',paymentAmount:100}));
+  const before=structuredClone(records.get(`${eventPath}/bookings/reception-stale`));
+  const payload={action:'completePayment',bookingId:'reception-stale',requestId:'reception-stale-pay',expectedVersion:1,receivedAmountUsd:150,paymentVerified:true};
+  await assert.rejects(call({...payload,receivedAmountUsd:149}),{code:'failed-precondition'});
+  await assert.rejects(call({...payload,expectedVersion:0}),{code:'failed-precondition'});
+  assert.deepEqual(records.get(`${eventPath}/bookings/reception-stale`),before);
+  assert.equal(records.get(eventPath).revision,1);
+});
+
 test('eliminar y reintentar la eliminación libera asientos una sola vez y rechaza una versión anterior', async (t) => {
   const { call, records } = setup(t);
   await call({ ...createPayload('delete-me', { status:'partial', paymentAmount:50 }), tableId:25 });

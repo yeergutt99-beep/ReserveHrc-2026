@@ -183,9 +183,27 @@ function changeNewYearBooking(event, previous, action, payload, actor, now) {
   } else if (action === 'release') {
     const members = tableGroup(event, payload.tableId);
     booking.placements = booking.placements.filter((placement) => !members.includes(placement.tableId));
+  } else if (action === 'completePayment') {
+    requireCondition(['pending', 'partial', 'paid'].includes(booking.status), 'La reserva cancelada debe reactivarse antes de registrar un pago.', 'failed-precondition');
+    requireCondition(payload.paymentVerified === true, 'Confirmá que el equipo recibió y verificó el pago.');
+    const balance = calculateNewYearBalance(booking);
+    requireCondition(balance.balanceDueUsd !== null, 'Completá los datos del pago antes de registrar el saldo.', 'failed-precondition');
+    requireCondition(balance.balanceDueUsd === 0 || booking.paymentCurrency === 'USD', 'Para pagos en otra moneda, actualizá el importe y su equivalente en USD desde Editar.', 'failed-precondition');
+    requireCondition(Number.isFinite(payload.receivedAmountUsd) && payload.receivedAmountUsd >= 0 && Math.abs(payload.receivedAmountUsd * 100 - Math.round(payload.receivedAmountUsd * 100)) < 1e-6 && Math.round(payload.receivedAmountUsd * 100) === Math.round(balance.balanceDueUsd * 100), 'El saldo cambió. Volvé a abrir la confirmación para revisar el importe actual.', 'failed-precondition');
+    if (balance.balanceDueUsd > 0) booking.paymentAmount = (Math.round((booking.paymentAmount || 0) * 100) + Math.round(balance.balanceDueUsd * 100)) / 100;
+    booking.status = 'paid';
   } else if (action === 'checkIn') {
     requireCondition(typeof payload.arrived === 'boolean', 'El estado de llegada no es válido.');
     requireCondition(!payload.arrived || booking.status === 'paid', 'La llegada requiere una reserva con pago verificado.', 'failed-precondition');
+    if (payload.arrived) {
+      requireCondition(calculateNewYearBalance(booking).balanceDueUsd === 0, 'Registrá el pago completo antes de marcar la llegada.', 'failed-precondition');
+      requireCondition(booking.placements.reduce((sum, placement) => sum + placement.count, 0) === booking.peopleCount, 'Asigná todos los lugares antes de marcar la llegada.', 'failed-precondition');
+      if (!previous.arrived) {
+        booking.arrivedAt = now;
+        booking.arrivedBy = actor.uid;
+        booking.arrivedByName = actor.name;
+      }
+    }
     booking.arrived = payload.arrived;
   } else {
     throw new NewYearError('invalid-argument', 'La operación del cliente no es válida.');
@@ -194,7 +212,7 @@ function changeNewYearBooking(event, previous, action, payload, actor, now) {
   requireCondition(booking.status !== 'partial' || (Number.isFinite(booking.paymentAmount) && booking.paymentAmount > 0 && booking.paymentAmount <= 1e12), 'Para registrar Pago parcial, ingresá un monto abonado mayor que cero.');
   if (booking.status === 'paid') {
     booking.paymentStatus = 'paid';
-    if (previous?.status !== 'paid') {
+    if (previous?.status !== 'paid' || action === 'completePayment') {
       booking.paymentVerifiedAt = now;
       booking.paymentVerifiedBy = actor.uid;
       booking.paymentVerifiedByName = actor.name;
@@ -208,6 +226,11 @@ function changeNewYearBooking(event, previous, action, payload, actor, now) {
     booking.paymentStatus = booking.status === 'cancelled' ? previous?.paymentStatus || 'pending' : 'pending';
   }
   booking.arrived = booking.arrived === true;
+  if (!booking.arrived) {
+    booking.arrivedAt = null;
+    booking.arrivedBy = null;
+    booking.arrivedByName = null;
+  }
   requireCondition(booking.placements.reduce((sum, placement) => sum + placement.count, 0) <= booking.peopleCount, 'Liberá los lugares sobrantes antes de reducir la cantidad de personas.', 'failed-precondition');
 
   if (action === 'saveBooking' && !previous && payload.tableId !== undefined && ['paid', 'partial'].includes(booking.status)) {

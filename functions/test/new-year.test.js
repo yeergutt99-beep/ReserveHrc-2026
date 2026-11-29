@@ -71,6 +71,60 @@ test('los registros antiguos pagados sin monto conservan el saldo desconocido y 
   assert.equal(calculateNewYearBalance({ adults: 2, children: 0, status: 'paid', paymentCurrency: 'USD', paymentAmount: 200 }).balanceDueUsd, 50);
 });
 
+test('recepción registra solo el saldo verificado y conserva mesas, platos y cupo', () => {
+  const partial = save(createNewYearEvent('hrc'), null, { adults:2, children:1, status:'partial', paymentAmount:100, mainCourses:['bondiola','peceto','ojo-de-bife'] }, {tableId:25});
+  const payload = {receivedAmountUsd:230,paymentVerified:true};
+  const before = structuredClone(partial);
+  assert.throws(()=>changeNewYearBooking(partial.event,partial.booking,'completePayment',{...payload,paymentVerified:false},actor,now),/verificó/);
+  assert.throws(()=>changeNewYearBooking(partial.event,partial.booking,'completePayment',{...payload,receivedAmountUsd:229.99},actor,now),/saldo cambió/);
+  assert.deepEqual(partial,before);
+  const paid = changeNewYearBooking(partial.event,partial.booking,'completePayment',payload,actor,now);
+  assert.equal(paid.booking.paymentAmount,330);
+  assert.equal(paid.booking.balanceDueUsd,0);
+  assert.equal(paid.booking.status,'paid');
+  assert.equal(paid.booking.paymentVerifiedBy,actor.uid);
+  assert.deepEqual(paid.booking.placements,partial.booking.placements);
+  assert.deepEqual(paid.booking.mainCourses,partial.booking.mainCourses);
+  assert.equal(paid.event.paidPeople,3);
+  assert.equal(paid.event.tableOccupancy[25],3);
+});
+
+test('recepción no inventa montos antiguos ni convierte automáticamente pagos en otra moneda', () => {
+  const legacy = save(createNewYearEvent('hrc'),null,{status:'paid'});
+  assert.throws(()=>changeNewYearBooking(legacy.event,legacy.booking,'completePayment',{receivedAmountUsd:250,paymentVerified:true},actor,now),/datos del pago/);
+  const foreign = save(createNewYearEvent('hrc'),null,{status:'partial',paymentAmount:100000,paymentCurrency:'ARS',paymentAmountUsd:100});
+  assert.throws(()=>changeNewYearBooking(foreign.event,foreign.booking,'completePayment',{receivedAmountUsd:150,paymentVerified:true},actor,now),/otra moneda/);
+  const covered = save(foreign.event,foreign.booking,{status:'partial',paymentAmount:250000,paymentCurrency:'ARS',paymentAmountUsd:250});
+  const verified = changeNewYearBooking(covered.event,covered.booking,'completePayment',{receivedAmountUsd:0,paymentVerified:true},actor,now);
+  assert.equal(verified.booking.status,'paid');
+  assert.equal(verified.booking.paymentCurrency,'ARS');
+  assert.equal(verified.booking.paymentAmount,250000);
+  assert.equal(verified.booking.balanceDueUsd,0);
+});
+
+test('la recepción de pendientes respeta el cupo y una cancelada no puede completar el pago', () => {
+  const pending = save({...createNewYearEvent('hrc'),capacity:1},null);
+  assert.throws(()=>changeNewYearBooking(pending.event,pending.booking,'completePayment',{receivedAmountUsd:250,paymentVerified:true},actor,now),/tope/);
+  const cancelled = save(createNewYearEvent('hrc'),null,{status:'cancelled'});
+  assert.throws(()=>changeNewYearBooking(cancelled.event,cancelled.booking,'completePayment',{receivedAmountUsd:250,paymentVerified:true},actor,now),/cancelada/);
+});
+
+test('marcar llegada requiere pago completo registrado y todos los lugares asignados; deshacer conserva el cupo', () => {
+  const underpaid = save(createNewYearEvent('hrc'),null,{status:'paid',paymentAmount:200},{tableId:25});
+  assert.throws(()=>changeNewYearBooking(underpaid.event,underpaid.booking,'checkIn',{arrived:true},actor,now),/pago completo/);
+  const unseated = save(createNewYearEvent('hrc'),null,{status:'paid',paymentAmount:250});
+  assert.throws(()=>changeNewYearBooking(unseated.event,unseated.booking,'checkIn',{arrived:true},actor,now),/todos los lugares/);
+  const seated = changeNewYearBooking(unseated.event,unseated.booking,'assign',{tableId:25,count:2},actor,now);
+  const arrived = changeNewYearBooking(seated.event,seated.booking,'checkIn',{arrived:true},actor,now);
+  assert.equal(arrived.booking.arrivedAt,now);
+  assert.equal(arrived.booking.arrivedBy,actor.uid);
+  const undone = changeNewYearBooking(arrived.event,arrived.booking,'checkIn',{arrived:false},actor,now);
+  assert.equal(undone.booking.arrived,false);
+  assert.equal(undone.booking.arrivedAt,null);
+  assert.equal(undone.event.paidPeople,2);
+  assert.equal(undone.event.tableOccupancy[25],2);
+});
+
 test('eliminar una reserva pagada libera solo sus lugares y conserva al otro cliente de la mesa', () => {
   const first = save(createNewYearEvent('hrc'), null, { status: 'paid' }, { tableId: 25 });
   const second = save(first.event, null, { status: 'partial', paymentAmount: 50 }, { tableId: 25 });
