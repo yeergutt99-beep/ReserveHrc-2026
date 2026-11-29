@@ -25,6 +25,7 @@
 .new-year-reception > .search-field { width: 100%; margin-bottom: 1.25rem; }
 .new-year-reception-layout { display: grid; grid-template-columns: minmax(240px, 0.75fr) minmax(0, 1.5fr); gap: 1.25rem; align-items: start; }
 .new-year-reception-layout > section { min-width: 0; }
+.new-year-reception-layout--empty { grid-template-columns: minmax(0, 1fr); }
 .new-year-reception-results-heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.6rem; color: var(--muted); font-size: 0.82rem; }
 .new-year-reception-results { display: grid; gap: 0.6rem; }
 .new-year-reception-result { display: grid; gap: 0.3rem; width: 100%; min-height: 78px; padding: 1rem; text-align: left; color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; overflow-wrap: anywhere; }
@@ -56,7 +57,9 @@
 
 @media (min-width: 1400px) {
   .new-year-reception-layout { grid-template-columns: 220px minmax(300px, 0.9fr) minmax(500px, 1.25fr); }
-  #newYearReceptionFloorSlot { grid-column: auto; }
+  #newYearReceptionFloorSlot { grid-column: 3; }
+  .new-year-reception-layout--empty { grid-template-columns: 220px minmax(0, 1fr); }
+  .new-year-reception-layout--empty #newYearReceptionFloorSlot { grid-column: 2; }
   .new-year-floor-panel--reception .new-year-table { width: 34px; height: 38px; }
 }
 
