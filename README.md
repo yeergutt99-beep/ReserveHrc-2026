@@ -60,6 +60,15 @@ no reciben un importe inventado. Los cálculos también se validan en Functions.
 Eliminar reserva requiere confirmación en el panel y elimina el documento junto
 con la actualización de cupo y ocupación en una misma transacción.
 
+La pestaña Recepción dentro de Año Nuevo utiliza las mismas reservas y el mismo
+plano de Gestión. Permite buscar por nombre o contacto, consultar ubicación y
+saldo, registrar el saldo recibido en USD con confirmación humana y marcar o
+deshacer llegadas. Las llegadas requieren pago completo y todos los lugares
+asignados. El mapa distingue asignados de ingresados; cada mesa muestra
+ingresaron/asignados y se actualiza con las suscripciones existentes. Al tocar una
+mesa se filtran sus reservas y al elegir un cliente se resalta su ubicación.
+Para completar pagos en otra moneda se usa Editar y su equivalente en USD.
+
 ## Modelo de reserva
 
 ```json

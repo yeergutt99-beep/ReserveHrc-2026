@@ -1,5 +1,6 @@
 import { collection, doc, onSnapshot, orderBy, query } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js';
+import { createNewYearReceptionController } from './new-year-reception.js?v=20261128-reception';
 
 const EVENT_ID = 'new-year-2026';
 const EXPIRES_AT = new Date('2027-01-02T03:00:00.000Z').getTime();
@@ -91,6 +92,7 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
   const state = {
     user: null,
     active: false,
+    mode: 'management',
     event: defaultEvent(),
     bookings: [],
     selectedTable: 41,
@@ -113,6 +115,52 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
     expiryTimer: null,
     unsubscribers: []
   };
+
+  const reception = createNewYearReceptionController({
+    balanceFor, moneyUsd, groupFor, groupLabel, assignedPlaces, dateLabel,
+    onSelectionChange: renderFloor,
+    onCompletePayment: (booking, payload) => mutate('completePayment', { bookingId: booking.id, ...payload }, booking),
+    onCheckIn: (booking, arrived) => mutate('checkIn', { bookingId: booking.id, arrived }, booking),
+    onEdit: openBooking,
+    onLocate: (booking) => {
+      state.search = '';
+      $('newYearSearch').value = '';
+      state.selectedBooking = booking.id;
+      state.selectedTable = booking.placements?.[0]?.tableId || state.selectedTable;
+      $('newYearAssignCount').value = Math.max(1, booking.peopleCount - assignedPlaces(booking));
+      setMode('management');
+      $('newYearAssignBooking').focus({ preventScroll: true });
+      $('newYearSelectedTable').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+    }
+  });
+
+  function applyMode() {
+    const isReception = state.mode === 'reception';
+    for (const id of ['newYearManagementSummary', 'newYearManagementActions', 'newYearManagementContent']) $(id).classList.toggle('hidden', isReception);
+    $('newYearReceptionContent').classList.toggle('hidden', !isReception);
+    $('newYearManagementTab').setAttribute('aria-pressed', String(!isReception));
+    $('newYearReceptionTab').setAttribute('aria-pressed', String(isReception));
+    $('newYearManagementTab').disabled = state.busy;
+    $('newYearReceptionTab').disabled = state.busy;
+    const slot = $(isReception ? 'newYearReceptionFloorSlot' : 'newYearManagementFloorSlot');
+    if ($('newYearFloorPanel').parentElement !== slot) slot.appendChild($('newYearFloorPanel'));
+    $('newYearFloorPanel').classList.toggle('new-year-floor-panel--reception', isReception);
+    $('newYearFloorActions').classList.toggle('hidden', isReception);
+    $('newYearManagementLegend').classList.toggle('hidden', isReception);
+    $('newYearReceptionLegend').classList.toggle('hidden', !isReception);
+    $('newYearFloorTitle').textContent = isReception ? 'Salón en recepción' : 'Plano del salón';
+  }
+
+  function setMode(mode) {
+    if (state.busy) return;
+    state.mode = mode;
+    state.mergeMode = false;
+    state.picked.clear();
+    reception.closePayment();
+    render();
+  }
+  $('newYearManagementTab').addEventListener('click', () => setMode('management'));
+  $('newYearReceptionTab').addEventListener('click', () => setMode('reception'));
 
   function defaultEvent() {
     return { capacity: MAX_CAPACITY, paidPeople: 0, pendingPeople: 0, tableOccupancy: {}, merges: [], revision: 0 };
@@ -166,6 +214,7 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
       stopSubscriptions();
       if (dialog.open) dialog.close();
       if (deleteDialog.open) deleteDialog.close();
+      reception.closePayment();
       if (state.active) {
         state.active = false;
         onExpire();
@@ -244,6 +293,11 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
 
   function selectTable(id) {
     if (state.busy) return;
+    if (state.mode === 'reception') {
+      reception.selectTable(id);
+      if (innerWidth < 1400) $('nyReceptionResultsCount').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+      return;
+    }
     const members = groupFor(id);
     if (state.mergeMode) {
       const family = familyFor(id);
@@ -265,7 +319,12 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `new-year-table${mobile ? ' new-year-table--mobile' : ''}`;
-    button.textContent = table.id;
+    const number = document.createElement('span');
+    number.textContent = table.id;
+    const arrival = document.createElement('small');
+    arrival.className = 'new-year-table-arrival';
+    arrival.setAttribute('aria-hidden', 'true');
+    button.append(number, arrival);
     button.dataset.table = table.id;
     if (!mobile) {
       button.style.left = `${table.x / 16}%`;
@@ -290,6 +349,9 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
   }
 
   function renderFloor() {
+    const isReception = state.mode === 'reception';
+    const arrivalCounts = isReception ? reception.arrivalsByTable() : {};
+    const highlighted = reception.selectedTableIds();
     const selected = groupFor(state.selectedTable);
     const matching = new Set(state.bookings.filter(matches).flatMap((booking) => (booking.placements || []).map((placement) => placement.tableId)));
     const pickedFamily = state.picked.size ? familyFor([...state.picked][0]) : -1;
@@ -298,14 +360,20 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
       const count = groupOccupancy(members);
       for (const button of table.buttons) {
         button.disabled = state.busy;
-        button.dataset.occupancy = count === 0 ? 'free' : count === members.length * 4 ? 'full' : 'partial';
-        button.dataset.selected = !state.mergeMode && selected.includes(table.id);
+        const arrived = arrivalCounts[table.id] || 0;
+        const reserved = occupied(table.id);
+        button.dataset.occupancy = isReception ? arrived > 0 ? 'full' : reserved > 0 ? 'partial' : 'free' : count === 0 ? 'free' : count === members.length * 4 ? 'full' : 'partial';
+        button.dataset.selected = isReception ? highlighted.has(table.id) : !state.mergeMode && selected.includes(table.id);
+        button.dataset.arrived = arrived;
+        button.dataset.reserved = reserved;
+        button.style.setProperty('--arrived-fill', `${Math.min(4, arrived) / 4 * 100}%`);
+        button.children[1].textContent = `${arrived}/${reserved}`;
         button.dataset.picked = state.mergeMode && state.picked.has(table.id);
         button.dataset.linked = members.length > 1;
-        button.dataset.match = !normalized(state.search) || members.some((id) => matching.has(id));
+        button.dataset.match = isReception || !normalized(state.search) || members.some((id) => matching.has(id));
         button.dataset.ineligible = state.mergeMode && (familyFor(table.id) < 0 || (pickedFamily >= 0 && familyFor(table.id) !== pickedFamily));
-        button.setAttribute('aria-pressed', String(state.mergeMode ? state.picked.has(table.id) : selected.includes(table.id)));
-        button.setAttribute('aria-label', `Mesa ${table.id}, ${count} de ${members.length * 4} lugares asignados${members.length > 1 ? `, combinada con ${members.filter((id) => id !== table.id).join(', ')}` : ''}`);
+        button.setAttribute('aria-pressed', String(isReception ? highlighted.has(table.id) : state.mergeMode ? state.picked.has(table.id) : selected.includes(table.id)));
+        button.setAttribute('aria-label', `Mesa ${table.id}, ${isReception ? `${arrived} personas ingresaron, ${reserved} de 4 lugares asignados` : `${count} de ${members.length * 4} lugares asignados`}${members.length > 1 ? `, combinada con ${members.filter((id) => id !== table.id).join(', ')}` : ''}`);
       }
     }
     $('newYearFloorLinks').replaceChildren();
@@ -433,7 +501,11 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
       const remove = actionButton('Eliminar', () => openDeleteBooking(booking));
       remove.className = 'button button--danger button--compact';
       actions.appendChild(remove);
-      if (booking.status === 'paid') actions.appendChild(actionButton(booking.arrived ? 'Marcar pendiente de llegada' : 'Llegó', () => perform('checkIn', { bookingId: booking.id, arrived: !booking.arrived }, booking)));
+      if (booking.status === 'paid') {
+        const arrival = actionButton(booking.arrived ? 'Marcar pendiente de llegada' : 'Llegó', () => perform('checkIn', { bookingId: booking.id, arrived: !booking.arrived }, booking));
+        arrival.disabled = state.busy || (!booking.arrived && (balance.balanceDueUsd !== 0 || assignedPlaces(booking) !== booking.peopleCount));
+        actions.appendChild(arrival);
+      }
       const details = document.createElement('details');
       const summary = document.createElement('summary');
       summary.textContent = 'Menú, alergias, pago y observaciones';
@@ -459,6 +531,7 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
   }
 
   function render() {
+    applyMode();
     const loaded = ready();
     $('newYearLoading').classList.toggle('hidden', loaded || !!state.error);
     $('newYearError').classList.toggle('hidden', !state.error);
@@ -477,9 +550,13 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
     $('newYearAvailable').textContent = loaded ? state.event.capacity - state.event.paidPeople : '—';
     $('newYearCapacityLabel').textContent = loaded ? `de ${state.event.capacity} cubiertos` : 'cupo del evento';
     if (document.activeElement !== $('newYearCapacity')) $('newYearCapacity').value = state.event.capacity;
+    if (state.mode === 'reception') reception.render({ bookings: state.bookings, event: state.event, busy: state.busy, ready: loaded });
     if (!loaded) return;
     const unassignedCount = Math.max(0, state.event.paidPeople - state.bookings.reduce((sum, booking) => sum + assignedPlaces(booking), 0));
-    $('newYearUnassigned').textContent = `${unassignedCount} lugares confirmados por ubicar`;
+    const arrivedPeople = state.bookings.filter((booking) => booking.arrived && booking.status !== 'cancelled').reduce((sum, booking) => sum + booking.peopleCount, 0);
+    const assignedCount = Object.values(state.event.tableOccupancy).reduce((sum, count) => sum + count, 0);
+    const arrivedWithoutLocation = Math.max(0, arrivedPeople - Object.values(reception.arrivalsByTable()).reduce((sum, count) => sum + count, 0));
+    $('newYearUnassigned').textContent = state.mode === 'reception' ? `${arrivedPeople} personas ingresaron · ${assignedCount} lugares asignados · cupo ${state.event.capacity}${arrivedWithoutLocation ? ` · ${arrivedWithoutLocation} ingresados por ubicar` : ''}` : `${unassignedCount} lugares confirmados por ubicar`;
     $('newYearMergeMode').disabled = state.busy;
     $('newYearMergeMode').setAttribute('aria-pressed', String(state.mergeMode));
     $('newYearMergePanel').classList.toggle('hidden', !state.mergeMode);
@@ -489,9 +566,11 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
     $('newYearCancelMerge').disabled = state.busy;
     $('newYearCreateAtTable').disabled = state.busy;
     renderFloor();
-    renderAssignment();
-    renderBookings();
-    renderKitchen();
+    if (state.mode === 'management') {
+      renderAssignment();
+      renderBookings();
+      renderKitchen();
+    }
   }
 
   function renderKitchen() {
@@ -790,6 +869,7 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
       state.generation += 1;
       state.user = user;
       state.active = false;
+      state.mode = 'management';
       state.event = defaultEvent();
       state.bookings = [];
       state.eventLoaded = false;
@@ -807,6 +887,7 @@ export function createNewYearController({ db, functions, notify, onExpire }) {
       state.assignmentError = false;
       state.assigning = false;
       state.mealDraft = [];
+      reception.reset();
       $('newYearSearch').value = '';
       $('newYearBookings').replaceChildren();
       $('newYearOccupants').replaceChildren();

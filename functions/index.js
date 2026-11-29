@@ -56,7 +56,7 @@ exports.updateNewYearEvent = onCall({ region: 'us-central1' }, async (request) =
     throw new HttpsError('failed-precondition', 'La gestión de Año Nuevo finalizó el 2 de enero de 2027.');
   }
   const payload = request.data || {};
-  const bookingActions = ['saveBooking', 'setStatus', 'assign', 'release', 'checkIn', 'deleteBooking'];
+  const bookingActions = ['saveBooking', 'setStatus', 'assign', 'release', 'checkIn', 'completePayment', 'deleteBooking'];
   const configurationActions = ['setCapacity', 'combine', 'uncombine'];
   const isBookingAction = bookingActions.includes(payload.action);
   if (!isBookingAction && !configurationActions.includes(payload.action)) {

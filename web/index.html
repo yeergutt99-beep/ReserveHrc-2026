@@ -13,7 +13,7 @@
       rel="stylesheet"
     >
     <link rel="stylesheet" href="styles.css">
-    <link rel="stylesheet" href="new-year.css?v=20261128-balance">
+    <link rel="stylesheet" href="new-year.css?v=20261128-reception">
   </head>
   <body>
     <div class="background-glow background-glow--red"></div>
@@ -418,12 +418,14 @@
               <h1 id="newYearTitle">Año Nuevo</h1>
               <p class="page-copy">Clientes, pagos y distribución de lugares del evento.</p>
             </div>
-            <div class="new-year-actions">
+            <div id="newYearManagementActions" class="new-year-actions">
               <button id="newYearExport" class="button button--secondary" type="button" disabled>Exportar clientes</button>
               <button id="newYearNewBooking" class="button button--primary" type="button" disabled>＋ Nuevo cliente</button>
             </div>
           </div>
 
+          <div class="new-year-mode" role="group" aria-label="Modo de Año Nuevo"><button id="newYearManagementTab" class="button button--secondary" type="button" aria-pressed="true">Gestión</button><button id="newYearReceptionTab" class="button button--secondary" type="button" aria-pressed="false">Recepción</button></div>
+          <div id="newYearManagementSummary">
           <div class="stats-grid" aria-label="Cubiertos del evento" aria-live="polite">
             <article class="stat-card"><span class="stat-label">Confirmados</span><strong id="newYearPaid" class="stat-value">—</strong><span class="stat-detail">lugares con pago completo o parcial</span></article>
             <article class="stat-card"><span class="stat-label">Pendientes</span><strong id="newYearPending" class="stat-value">—</strong><span class="stat-detail">lugares pendientes de pago</span></article>
@@ -441,16 +443,19 @@
               <button class="button button--secondary button--compact" type="submit">Guardar tope</button>
             </form>
           </div>
+          </div>
           <p id="newYearMessage" class="form-message hidden" role="status" aria-live="polite"></p>
           <div id="newYearLoading" class="state-box"><span class="spinner" aria-hidden="true"></span><p>Cargando Año Nuevo…</p></div>
           <div id="newYearError" class="state-box hidden" role="alert"><p id="newYearErrorText"></p><button id="newYearRetry" class="button button--secondary" type="button">Volver a cargar</button></div>
 
           <div id="newYearWorkspace" class="hidden">
+            <div id="newYearManagementContent">
             <div class="new-year-layout">
-              <section class="panel new-year-floor-panel" aria-labelledby="newYearFloorTitle">
+              <div id="newYearManagementFloorSlot" class="new-year-floor-slot">
+              <section id="newYearFloorPanel" class="panel new-year-floor-panel" aria-labelledby="newYearFloorTitle">
                 <div class="new-year-floor-heading">
                   <div><h2 id="newYearFloorTitle">Plano del salón</h2><p id="newYearUnassigned" class="panel-copy"></p></div>
-                  <div class="new-year-actions">
+                  <div id="newYearFloorActions" class="new-year-actions">
                     <button id="newYearMergeMode" class="button button--secondary button--compact" type="button" aria-pressed="false">Combinar mesas</button>
                     <button id="newYearUnmerge" class="button button--secondary button--compact" type="button" disabled>Descombinar mesas</button>
                   </div>
@@ -469,8 +474,10 @@
                   <div id="newYearFloorLinks" aria-hidden="true"></div>
                 </div>
                 <div id="newYearMobileFloor" class="new-year-mobile-floor" aria-label="Mesas por sector"></div>
-                <div class="new-year-legend"><span><i></i>Libre</span><span><i class="is-partial"></i>Parcial</span><span><i class="is-full"></i>Completa</span><span><i class="is-combined"></i>Combinada</span></div>
+                <div id="newYearManagementLegend" class="new-year-legend"><span><i></i>Libre</span><span><i class="is-partial"></i>Parcial</span><span><i class="is-full"></i>Completa</span><span><i class="is-combined"></i>Combinada</span></div>
+                <div id="newYearReceptionLegend" class="new-year-legend hidden"><span><i></i>Sin asignar</span><span><i class="is-partial"></i>Asignada, por ingresar</span><span><i class="is-full"></i>Ya ingresaron</span><span>En cada mesa: ingresaron / asignados</span></div>
               </section>
+              </div>
 
               <aside class="panel new-year-seat-panel" aria-label="Asignación de lugares">
                 <label class="field"><span>Mesa o combinación</span><select id="newYearTable"></select></label>
@@ -497,6 +504,23 @@
               </div>
               <p id="newYearKitchenSummary" class="panel-copy" aria-live="polite"></p>
               <div id="newYearKitchenChart" class="new-year-dish-chart" aria-label="Cantidad de porciones por plato principal"></div>
+            </section>
+            </div>
+            <section id="newYearReceptionContent" class="new-year-reception hidden" aria-label="Recepción de Año Nuevo">
+              <div class="new-year-reception-heading"><div><h2>Recepción</h2><p class="panel-copy">Buscá al cliente, revisá su ubicación y registrá su llegada.</p></div><p id="nyReceptionCount" class="panel-copy" aria-live="polite"></p></div>
+              <label class="search-field"><span aria-hidden="true">⌕</span><input id="nyReceptionSearch" type="search" autocomplete="off" aria-label="Buscar reserva en recepción" placeholder="Nombre, apellido o contacto"></label>
+              <div class="new-year-reception-layout">
+                <section aria-label="Resultados de recepción"><div class="new-year-reception-results-heading"><span id="nyReceptionResultsCount"></span><button id="nyReceptionClearTable" class="button button--ghost button--compact hidden" type="button">Ver todas las mesas</button></div><p id="nyReceptionTableFilter" class="panel-copy hidden"></p><div id="nyReceptionResults" class="new-year-reception-results"></div><p id="nyReceptionEmpty" class="panel-copy hidden"></p></section>
+                <section id="nyReceptionDetail" class="panel new-year-reception-detail hidden" aria-label="Reserva seleccionada">
+                  <header class="new-year-reception-detail-heading"><div><h2 id="nyReceptionName"></h2><p id="nyReceptionContact" class="panel-copy"></p></div><span id="nyReceptionStatus" class="status-badge"></span></header>
+                  <div class="new-year-reception-seat"><div><p class="panel-copy">Ubicación asignada</p><h3 id="nyReceptionLocation"></h3><p id="nyReceptionParty" class="panel-copy"></p></div><div><strong id="nyReceptionPeople"></strong><span class="panel-copy">personas</span></div></div>
+                  <div class="new-year-reception-money"><div><span>Total</span><strong id="nyReceptionTotal"></strong></div><div><span>Abonado en USD</span><strong id="nyReceptionPaid"></strong></div><div><span>Saldo pendiente</span><strong id="nyReceptionBalance"></strong></div></div>
+                  <p id="nyReceptionNotes" class="panel-copy"></p>
+                  <div class="new-year-reception-actions"><button id="nyReceptionPay" class="button button--secondary" type="button">Registrar saldo abonado</button><button id="nyReceptionArrive" class="button button--primary" type="button">Marcar llegada</button><p id="nyReceptionHint" class="panel-copy"></p><button id="nyReceptionUndo" class="button button--ghost hidden" type="button">Deshacer llegada</button><div class="new-year-actions"><button id="nyReceptionLocate" class="button button--secondary button--compact" type="button">Ubicar lugares</button><button id="nyReceptionShowFloor" class="button button--ghost button--compact" type="button">Ver mesa en plano</button><button id="nyReceptionEdit" class="button button--ghost button--compact" type="button">Editar reserva</button></div><p id="nyReceptionMessage" class="form-message hidden" role="status" aria-live="polite"></p></div>
+                </section>
+                <div id="newYearReceptionFloorSlot" class="new-year-floor-slot"></div>
+              </div>
+              <p id="nyReceptionTableSummary" class="panel-copy" aria-live="polite"></p>
             </section>
           </div>
         </section>
@@ -635,8 +659,13 @@
       <p id="newYearDeleteError" class="form-message form-message--error hidden" role="alert"></p>
       <footer class="modal-actions"><button id="newYearCancelDelete" class="button button--ghost" type="button">Volver</button><button id="newYearConfirmDelete" class="button button--danger" type="button">Eliminar reserva</button></footer>
     </dialog>
+    <dialog id="nyReceptionPaymentDialog" class="new-year-dialog new-year-dialog--small" aria-labelledby="nyReceptionPaymentTitle">
+      <header class="modal-header"><div><p class="eyebrow">Recepción · Año Nuevo</p><h2 id="nyReceptionPaymentTitle">Registrar pago completo</h2></div><button id="nyReceptionClosePayment" class="icon-button" type="button" aria-label="Cerrar confirmación del pago">×</button></header>
+      <p id="nyReceptionPaymentDescription"></p><p id="nyReceptionPaymentAmount" class="new-year-reception-payment-amount"></p>
+      <form id="nyReceptionPaymentForm"><label class="new-year-reception-check"><input id="nyReceptionPaymentVerified" type="checkbox" required><span>El equipo recibió y verificó el pago indicado.</span></label><p id="nyReceptionPaymentError" class="form-message form-message--error hidden" role="alert"></p><footer class="modal-actions"><button id="nyReceptionCancelPayment" class="button button--ghost" type="button">Volver</button><button id="nyReceptionConfirmPayment" class="button button--primary" type="submit">Registrar pago completo</button></footer></form>
+    </dialog>
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-    <script type="module" src="main.js?v=20261128-balance"></script>
+    <script type="module" src="main.js?v=20261128-reception"></script>
   </body>
 </html>
