@@ -87,6 +87,7 @@ export function createNewYearReceptionController({ balanceFor, moneyUsd, groupFo
     $('nyReceptionEmpty').classList.toggle('hidden', visible.length > 0);
     $('nyReceptionEmpty').textContent = state.bookings.length ? 'No hay coincidencias. Probá otro nombre, contacto o mesa.' : 'No hay reservas cargadas. Podés agregarlas desde Gestión.';
     const booking = selected();
+    $('newYearReceptionContent').querySelector('.new-year-reception-layout').classList.toggle('new-year-reception-layout--empty', !booking);
     $('nyReceptionDetail').classList.toggle('hidden', !booking);
     $('nyReceptionConfirmPayment').disabled = state.busy;
     $('nyReceptionConfirmPayment').textContent = state.busy ? 'Guardando…' : 'Registrar pago completo';
